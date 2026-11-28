@@ -79,6 +79,7 @@ Dockerfile                       # 컨테이너 실행 환경
 | 메서드 | 역할 | 주요 파라미터 |
 |---|---|---|
 | `load_data()` | Kaggle/UCI 컬럼명을 `invoice_no`, `stock_code`, `product_name`, `quantity`, `order_date`, `unit_price`, `customer_id`, `country`로 표준화하고 `amount`, `category`를 추가한다. | `nrows`, `encoding` |
+| `handle_missing()` | 요구 사양 메서드명. `handle_missing_values()`에 동일한 파라미터로 위임하는 별칭 래퍼로, 두 이름 모두 지원한다. | `handle_missing_values()`와 동일 |
 | `handle_missing_values()` | 상품군별 중앙값/평균으로 수치 결측치를 대치하고 텍스트 결측치를 지정 문자열로 채운다. | `numeric_strategy`, `group_col`, `numeric_cols`, `text_fill` |
 | `engineer_multimodal_features()` | 상품명 단어 수/길이와 8x8 이미지 배열의 평균, 표준편차, 엣지 강도를 생성한다. `image_col`이 있으면 `ast.literal_eval` 또는 `np.fromstring`으로 CSV 문자열 배열을 복구한다. | `image_size`, `image_col`, `store_arrays` |
 | `detect_outliers()` | Q1, Q3, IQR, 하한, 상한을 직접 계산해 이상치 행과 경계를 반환한다. | `column`, `threshold` |
@@ -86,6 +87,29 @@ Dockerfile                       # 컨테이너 실행 환경
 | `calculate_rfm()` | 고객별 Recency, Frequency, Monetary와 1~5점 R/F/M 점수, 세그먼트를 계산한다. | `customer_col`, `date_col`, `amount_col`, `reference_date` |
 
 이미지 피처는 반복문으로 행마다 처리하지 않고 `image_tensor.mean(axis=(1, 2))`, `image_tensor.std(axis=(1, 2))`, `np.diff()`를 사용해 전체 배열을 한 번에 계산한다. 텍스트 피처는 Pandas 문자열 벡터 연산으로 `name_word_count`, `name_length`를 만든다. 실제 이미지 배열 컬럼이 제공되는 경우 리스트 문자열(`"[[0, 1], [2, 3]]"`)과 공백 구분 문자열(`"0 1 2 3"`)을 모두 NumPy 배열로 복구한 뒤 동일한 벡터 연산 경로를 사용한다.
+
+### 왜 벡터 연산이 빠른가: 메모리 연속성과 SIMD
+
+`_generate_product_image_tensor()`는 해시 결과를 `(N, 8, 8)` 크기의 C-연속(contiguous) `float32` 하나의 배치로 할당해 반환한다. 이 구조가 행 반복문보다 빠른 이유는 세 겹이다.
+
+1. **메모리 연속성과 캐시 지역성**: 텐서가 C-순서로 연속 배치되어 있어 `mean(axis=(1, 2))` 같은 축 연산이 메모리를 순차 접근한다. 행마다 객체가 흩어진 리스트와 달리 캐시 라인 단위로 로딩되어 행 접근마다 발생하는 포인터 추적이 사라진다. 벤치마크 기준 텐서 메모리 레이아웃은 `contiguous: True`, 138.7 MB 단일 배치다.
+2. **명령어 수준 병렬(SIMD)**: NumPy는 실행 환경의 CPU 확장까지 연산을 디스패치한다. 이 실행 환경에서는 AVX2를 거쳐 `X86_V3`(AVX-512 계열)이 디스패치 타깃으로 감지됐고, `float32` 8~16개를 명령어 하나로 처리해 덧셈·제곱 같은 요소별 연산의 처리량이 반복문 대비 배수로 증가한다. 감지된 SIMD 기능과 디스패치 타깃은 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 기록했으며, 재현은 `python scripts/benchmark_numpy.py`다.
+3. **인터프리터 오버헤드 제거**: 행 반복문은 행마다 Python 객체 생성·박스킹·메서드 호출이 발생하지만, 축 지정 호출은 이 오버헤드가 배치 전체에서 1회다. 부수적으로 `mean`/`std`는 내부적으로 페어와(pairwise) 감산을 사용해 순차 합산보다 수치 안정성이 좋다.
+
+전체 541,909행 텐서 실측 결과, 이미지 평균·표준편차·엣지 강도 3종 산출에 벡터화는 172.91ms, 동일 계산을 행 반복문으로 처리하면 15,013.27ms로 **약 87배** 차이였다. 3회 반복한 벡터화 최소값 기준이며 정밀 수치와 실행 환경 정보는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 있다.
+
+### 대규모 확장: 청크 처리와 병렬화 권장안
+
+현재 전 구간은 단일 프로세스에서 동작한다. 데이터가 수십 배 커질 경우 적용 순서를 권장안으로 정리한다.
+
+| 단계 | 방식 | 적용 지점 | 기대 효과 |
+|---|---|---|---|
+| 1 | 청크 처리 | `pd.read_csv(chunksize=…)`로 청크마다 로드 → 전처리·피처 생성 후 축적 | 이미지 텐서 피크 메모리를 청크 단위로 제한 (전체 배치 138.7 MB가 상시로 확보되는 구조 대체) |
+| 2 | 프로세스 병렬 | `ProcessPoolExecutor`로 해시·텐서 생성·피처 축약을 청크 단위로 분할 | CPU 바운드 구간을 코어 수만큼 병렬화. GIL에 묶이는 Python 라우팅 구간은 스레드보다 프로세스 병렬이 안전 |
+| 3 | 분산 프레임워크 | Dask DataFrame / Ray Dataset으로 위 청크 파이프라인을 클러스터로 확장 | 단일 머리의 메모리·코어 한계를 넘을 때. `DataAnalyzer` 메서드가 DataFrame 입출력이라 래핑 비용이 낮다 |
+| 4 | GPU 배치 처리 | 텐서 생성 후 CuPy로 전환해 동일 `mean/std/diff` 커널 실행 | 10^7 행 이상 또는 실제 카탈로그 이미지 임베딩 도입 시 검토 |
+
+트러블슈팅의 `--max-rows` 샘플 실행은 1단계의 축약형이며, 단계 2~4는 전제 조건(데이터 규모·인프라)이 갖춰진 환경의 개선안이다.
 
 ## EDA 결과와 해석
 
@@ -227,6 +251,33 @@ RFM은 양수 거래와 고객 ID가 있는 행만 사용했다. `Recency`는 20
 
 (검증) 추가로 필요한 데이터는 반품 여부, 기업/개인 고객 구분, 상품별 재구매 주기다. 고액 구매가 이벤트성 대량 구매라면 단기 재구매 캠페인의 효율이 낮을 수 있다.
 
+## ML 확장: 예측 타깃과 사용 피처 명세
+
+RFM 세분화는 기술 통계 기반의 무감독 규칙이다. 지도학습으로 확장할 때의 목표 타깃, 라벨 생성 규칙, 입력 피처를 미리 명시한다.
+
+### 예측 타깃과 라벨 규칙
+
+| 타깃 | 라벨 생성 규칙 | 학습/적용 방식 |
+|---|---|---|
+| `churn_90d` (1차) | 컷오프일 기준으로 과거 180일간 양수 거래가 있던 고객에 대해, 컷오프일 이후 90일 이내 신규 구매가 없으면 1, 있으면 0 | 컷오프일을 월 단위로 rolling해 샘플을 늘리고, 다음 90일의 실제 구매로 라벨을 확정한다 |
+| `repeat_30d` (2차) | 첫 구매 후 30일 이내 2회차 구매가 있으면 1, 없으면 0. 첫 구매 후 30일이 지나지 않은 고객은 라벨 미확정으로 제외 | `New` 세그먼트의 2회차 전환 캠페인 대상자 선별에 사용 |
+
+- 학습 표본은 RFM과 동일하게 고객 ID가 있고 양수 거래만 사용한 행에서 집계한다.
+- 리크리지 방지: `recency`, `monetary` 등 모든 집계는 컷오프 시점까지의 값만 사용하고, 캠페인 노출·쿠폰처럼 모델 적용 후에 발생하며 학습에는 없는 정보는 특성에서 제외한다.
+- 평가: 클래스 불균형(이탈 다수)을 고려해 ROC-AUC와 PR-AUC를 병용하고, 세그먼트별 캘리브레이션과 시간 기반 holdout(학습: 과거 기간, 검증: 최근 90일)을 적용한다.
+
+### 사용 피처 목록
+
+| 그룹 | 피처 | 생성 지점 |
+|---|---|---|
+| 거래 집계 | 수량 평균/합계, `unit_price_capped` 평균, `amount` 합계, 거래 간격 평균/표준편차(`np.diff` 파생), 송장 수 | `amount`/`invoice_no` 고객 단위 집계, `detect_outliers()` 경계 활용 |
+| RFM | `recency`, `frequency`, `monetary`, `r_score`, `f_score`, `m_score` | `calculate_rfm()` |
+| 텍스트 | `name_word_count`, `name_length` (향후 상품명 TF-IDF 임베딩 확장) | `engineer_multimodal_features()` |
+| 이미지(배열) | `image_mean`, `image_std`, `edge_strength` | `engineer_multimodal_features()` |
+| 범주/시간 | `country`, `category`, 주문 월·요일(계절성) | 정규화 프레임의 `category` 파생, `order_date` 분해 |
+
+이미지·텍스트 파생 피처의 가격 설명력은 상관분석에서 낮게 확인됐으므로(`name_word_count`-`unit_price_capped` = -0.031), 모델에서는 보조 특성으로 두고 제거 실험(ablation)으로 기여도를 검증한다.
+
 ## 위협 모델과 품질 리스크
 
 - 고객 ID 결측을 임의로 채우면 서로 다른 고객의 거래가 합쳐져 Frequency와 Monetary가 부풀려진다. 그래서 결측 고객 ID는 RFM에서 제외했다.
@@ -242,7 +293,7 @@ RFM은 양수 거래와 고객 ID가 있는 행만 사용했다. `Recency`는 20
 | Kaggle 401/403 오류 | 인증 파일 누락 또는 권한 문제 | `~/.kaggle/kaggle.json` 권한과 토큰을 확인하고 `kaggle datasets list`로 인증을 먼저 검증한다. |
 | `No CSV found` | `--skip-download`를 켰지만 데이터가 없음 | `python scripts/run.py`로 다운로드를 허용하거나 `--input-csv`에 실제 CSV 경로를 전달한다. |
 | 한글 폰트 경고 | 실행 환경에 한글 Matplotlib 폰트가 없음 | 그래프 제목/축은 ASCII로 저장되므로 결과 해석에는 영향이 없다. |
-| 메모리 부족 | 전체 541,909행 이미지 텐서 생성 | `python scripts/run.py --max-rows 50000`으로 샘플 실행 후 전체 실행은 메모리가 큰 환경에서 수행한다. |
+| 메모리 부족 | 전체 541,909행 이미지 텐서 생성 | `python scripts/run.py --max-rows 50000`으로 샘플 실행 후 전체 실행은 메모리가 큰 환경에서 수행한다. 규모가 더 커지면 "대규모 확장: 청크 처리와 병렬화 권장안"의 단계별 조치를 적용한다. |
 | `pytest` 명령을 못 찾음 | 실행 파일 PATH 미등록 | `python -m pytest tests/test_pipeline.py -q`를 사용한다. |
 
 ## 검증 결과
@@ -252,7 +303,11 @@ RFM은 양수 거래와 고객 ID가 있는 행만 사용했다. `Recency`는 20
 ```bash
 python scripts/run.py --max-rows 0
 python -m pytest tests/test_pipeline.py -q
+jupyter nbconvert --execute --to notebook --inplace notebooks/analysis_report.ipynb
+python scripts/benchmark_numpy.py
 ```
+
+`nbconvert --execute`는 노트북을 처음부터 끝까지 실행해 셀 출력과 실행 시간을 노트북에 기록한다. 오류 없이 종료한 실행 로그는 [evidence/notebook_execution.log](evidence/notebook_execution.log)에, 이미지 피처 벡터화 실측과 SIMD 감지 결과는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 저장했다.
 
 생성된 핵심 evidence:
 
@@ -266,6 +321,8 @@ python -m pytest tests/test_pipeline.py -q
 | [evidence/rfm_segment_summary.csv](evidence/rfm_segment_summary.csv) | 세그먼트별 고객 수, 평균 RFM, 매출 비중 |
 | [evidence/chart_inventory.csv](evidence/chart_inventory.csv) | 6종 차트의 제목, 축 레이블, 해석 |
 | [evidence/test_output.txt](evidence/test_output.txt) | `DataAnalyzer` 단위 테스트 실행 결과 |
-| [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북 |
+| [evidence/notebook_execution.log](evidence/notebook_execution.log) | `nbconvert --execute` 노트북 전체 실행 로그(오류 없는 종료 확인) |
+| [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt) | 벡터화 대비 행 반복문 실측 성능과 SIMD 감지 결과 |
+| [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북(전체 실행 출력 포함) |
 
-단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 8개 테스트 통과다.
+단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드명 `handle_missing()` 별칭 동작, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 9개 테스트 통과.

@@ -1,0 +1,13 @@
+NumPy vectorization benchmark (image_mean/image_std/edge_strength)
+date: 2026-11-29 02:05:35
+python: 3.12.14 | numpy: 2.4.5 | machine: AMD64
+tensor shape: (541909, 8, 8), dtype: float32, contiguous: True, nbytes: 138.7 MB
+
+vectorized (mean/std axis=(1,2) + np.diff, best of 3): 172.91 ms
+python row loop (row.mean()/row.std() x 541,909, single run): 15013.27 ms
+speedup: 86.8x
+
+SIMD dispatch config:
+  BLAS provider: scipy-openblas 0.3.31.188.0
+  CPU SIMD features detected: AVX, AVX2, AVX512BF16, AVX512BITALG, AVX512BW, AVX512CD, AVX512DQ, AVX512F, AVX512IFMA, AVX512VBMI, AVX512VBMI2, AVX512VL, AVX512VNNI, AVX512VPOPCNTDQ, AVX512_CLX, AVX512_CNL, AVX512_ICL, AVX512_SKX, SSE, SSE2, SSE3, SSE41, SSE42, X86_V2, X86_V3, X86_V4
+  NumPy runtime dispatch target: ['X86_V3']

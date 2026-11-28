@@ -76,6 +76,28 @@ def test_group_median_missing_value_imputation(tmp_path):
     assert cleaned.loc[4, "product_name"] == "UNKNOWN PRODUCT"
 
 
+def test_handle_missing_alias_matches_handle_missing_values(tmp_path):
+    analyzer_a = DataAnalyzer(write_sample_csv(tmp_path))
+    analyzer_a.load_data()
+    analyzer_b = DataAnalyzer(write_sample_csv(tmp_path))
+    analyzer_b.load_data()
+
+    aliased = analyzer_a.handle_missing(
+        numeric_strategy="group_median",
+        group_col="country",
+        numeric_cols=["unit_price"],
+        text_fill="UNKNOWN PRODUCT",
+    )
+    canonical = analyzer_b.handle_missing_values(
+        numeric_strategy="group_median",
+        group_col="country",
+        numeric_cols=["unit_price"],
+        text_fill="UNKNOWN PRODUCT",
+    )
+
+    pd.testing.assert_frame_equal(aliased, canonical)
+
+
 def test_iqr_outlier_detection_reports_bounds_and_rows(tmp_path):
     analyzer = DataAnalyzer(write_sample_csv(tmp_path))
     analyzer.load_data()

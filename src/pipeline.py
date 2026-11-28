@@ -128,6 +128,10 @@ class DataAnalyzer:
         self.df = df
         return df.copy()
 
+    def handle_missing(self, **kwargs) -> pd.DataFrame:
+        """요구 사양 메서드명: `handle_missing_values`의 별칭 래퍼."""
+        return self.handle_missing_values(**kwargs)
+
     def engineer_multimodal_features(
         self,
         image_size: int = 8,
