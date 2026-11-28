@@ -307,7 +307,7 @@ jupyter nbconvert --execute --to notebook --inplace notebooks/analysis_report.ip
 python scripts/benchmark_numpy.py
 ```
 
-`nbconvert --execute`는 노트북을 처음부터 끝까지 실행해 셀 출력과 실행 시간을 노트북에 기록한다. 오류 없이 종료한 실행 로그는 [evidence/notebook_execution.log](evidence/notebook_execution.log)에, 이미지 피처 벡터화 실측과 SIMD 감지 결과는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 저장했다.
+`nbconvert --execute`는 노트북을 처음부터 끝까지 실행해 셀 출력과 실행 시간을 노트북에 기록한다. 오류 없이 종료한 실행 로그는 [evidence/notebook_execution.txt](evidence/notebook_execution.txt)(동일 내용 사본: [evidence/notebook_execution.log](evidence/notebook_execution.log))에, 이미지 피처 벡터화 실측과 SIMD 감지 결과는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 저장했다.
 
 생성된 핵심 evidence:
 
@@ -321,7 +321,7 @@ python scripts/benchmark_numpy.py
 | [evidence/rfm_segment_summary.csv](evidence/rfm_segment_summary.csv) | 세그먼트별 고객 수, 평균 RFM, 매출 비중 |
 | [evidence/chart_inventory.csv](evidence/chart_inventory.csv) | 6종 차트의 제목, 축 레이블, 해석 |
 | [evidence/test_output.txt](evidence/test_output.txt) | `DataAnalyzer` 단위 테스트 실행 결과 |
-| [evidence/notebook_execution.log](evidence/notebook_execution.log) | `nbconvert --execute` 노트북 전체 실행 로그(오류 없는 종료 확인) |
+| [evidence/notebook_execution.txt](evidence/notebook_execution.txt) | `nbconvert --execute` 노트북 전체 실행 로그(오류 없는 종료 확인, `.log` 동일 내용) |
 | [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt) | 벡터화 대비 행 반복문 실측 성능과 SIMD 감지 결과 |
 | [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북(전체 실행 출력 포함) |
 
