@@ -1,7 +1,7 @@
 """NumPy 벡터 연산과 Python 행 반복문의 성능 차이를 실측해 evidence/numpy_benchmark.txt로 남긴다.
 
 사용법:
-    python scripts/benchmark_numpy.py [--max-rows N]
+    python scripts/benchmark_numpy.py [--image-idx PATH]
 """
 
 from __future__ import annotations
@@ -54,32 +54,38 @@ def loop_features(tensor: np.ndarray) -> tuple[list[float], list[float], list[fl
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Vectorized vs row-loop image feature benchmark")
-    parser.add_argument("--input-csv", default="data/ecommerce/data.csv", type=Path)
-    parser.add_argument("--max-rows", default=0, type=int, help="0 means full dataset")
-    parser.add_argument("--image-size", default=8, type=int)
+    parser.add_argument("--image-idx", default="data/fashion_mnist/train-images-idx3-ubyte.gz", type=Path)
     args = parser.parse_args()
 
-    analyzer = DataAnalyzer(args.input_csv)
-    analyzer.load_data(nrows=args.max_rows or None)
-    analyzer.handle_missing_values()
-    tensor = analyzer._generate_product_image_tensor(analyzer.df, image_size=args.image_size)
-    rows = len(tensor)
+    analyzer = DataAnalyzer("unused.csv")
+    full = analyzer.load_image_bank(args.image_idx).astype(np.float32)
+    rows = len(full)
 
-    vector_seconds = timed(lambda: vectorized_features(tensor))
-    loop_seconds = timed(lambda: loop_features(tensor), repeats=1)
+    results = []
+    for step in (1, 2, 4):
+        # 과제에서 허용한 NumPy 슬라이싱 다운샘플링: 이미지당 계산량만 바꿔 오버헤드 비중을 비교한다.
+        tensor = np.ascontiguousarray(full[:, ::step, ::step])
+        for fast, slow in zip(vectorized_features(tensor), loop_features(tensor)):
+            np.testing.assert_allclose(fast, np.asarray(slow), rtol=1e-4)
+        vector_seconds = timed(lambda: vectorized_features(tensor))
+        loop_seconds = timed(lambda: loop_features(tensor), repeats=1)
+        results.append((tensor.shape[1:], tensor.nbytes / 1e6, vector_seconds, loop_seconds))
 
     lines = [
-        "NumPy vectorization benchmark (image_mean/image_std/edge_strength)",
+        "NumPy vectorization benchmark (image_mean/image_std/edge_strength) on real Fashion-MNIST images",
         f"date: {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"python: {platform.python_version()} | numpy: {np.__version__} | machine: {platform.machine()}",
-        f"tensor shape: {tensor.shape}, dtype: {tensor.dtype}, contiguous: {tensor.flags['C_CONTIGUOUS']}, nbytes: {tensor.nbytes / 1e6:.1f} MB",
+        f"images: {rows:,}, dtype: float32, contiguous: {full.flags['C_CONTIGUOUS']}",
+        "results verified equal (assert_allclose rtol=1e-4) between vectorized and loop implementations",
         "",
-        f"vectorized (mean/std axis=(1,2) + np.diff, best of 3): {vector_seconds * 1e3:.2f} ms",
-        f"python row loop (row.mean()/row.std() x {rows:,}, single run): {loop_seconds * 1e3:.2f} ms",
-        f"speedup: {loop_seconds / vector_seconds:.1f}x",
-        "",
-        "SIMD dispatch config:",
+        "resolution | tensor MB | vectorized (best of 3) | python loop (1 run) | speedup",
     ]
+    for (height, width), megabytes, vector_seconds, loop_seconds in results:
+        lines.append(
+            f"{height}x{width} | {megabytes:.1f} | {vector_seconds * 1e3:.2f} ms | "
+            f"{loop_seconds * 1e3:.2f} ms | {loop_seconds / vector_seconds:.1f}x"
+        )
+    lines += ["", "SIMD dispatch config:"]
     try:
         blas = getattr(np, "__config__", {}).CONFIG.get("Build Dependencies", {}).get("blas", {})
         lines.append(f"  BLAS provider: {blas.get('name', 'n/a')} {blas.get('version', '')}".rstrip())

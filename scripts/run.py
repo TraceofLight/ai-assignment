@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import sys
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -23,6 +24,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.pipeline import DataAnalyzer
+
+DEFAULT_IMAGE_IDX = Path("data/fashion_mnist/train-images-idx3-ubyte.gz")
+FASHION_MNIST_URL = "https://github.com/zalandoresearch/fashion-mnist/raw/master/data/fashion/train-images-idx3-ubyte.gz"
 
 
 CHART_DETAILS = {
@@ -86,9 +90,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--evidence-dir", default="evidence", type=Path, help="Directory for generated evidence files.")
     parser.add_argument("--notebook", default="notebooks/analysis_report.ipynb", type=Path, help="Notebook output path.")
     parser.add_argument("--max-rows", default=0, type=int, help="0 means full dataset; otherwise read this many rows.")
+    parser.add_argument("--image-idx", default=DEFAULT_IMAGE_IDX, type=Path, help="Fashion-MNIST IDX3 image file.")
     parser.add_argument("--iqr-threshold", default=1.5, type=float, help="IQR outlier threshold.")
-    parser.add_argument("--skip-download", action="store_true", help="Do not call Kaggle; fail if CSV is absent.")
+    parser.add_argument("--skip-download", action="store_true", help="Do not download data; fail if files are absent.")
     return parser.parse_args()
+
+
+def resolve_image_file(image_idx: Path, skip_download: bool) -> Path:
+    """Return the Fashion-MNIST image file, downloading it from the official repository if absent."""
+    path = resolve_path(image_idx)
+    if path.exists():
+        return path
+    if skip_download:
+        raise FileNotFoundError(f"Image file not found: {path}; rerun without --skip-download.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    urllib.request.urlretrieve(FASHION_MNIST_URL, path)
+    return path
 
 
 def resolve_data_file(data_dir: Path, dataset_slug: str, input_csv: Path | None, skip_download: bool) -> Path:
@@ -416,7 +433,7 @@ def build_notebook(summary: dict[str, object], notebook_path: Path) -> None:
                 "# 이커머스 멀티 모달 데이터 분석 및 RFM 리포트\n"
                 "\n"
                 "UCI Online Retail 거래 데이터를 기반으로 수치형 거래 정보, 상품명 텍스트, "
-                "상품 코드/상품명에서 생성한 NumPy 이미지 배열 피처를 하나의 분석 흐름으로 처리한다."
+                "상품 코드별로 매핑한 Fashion-MNIST 이미지 배열 피처를 하나의 분석 흐름으로 처리한다."
             ),
             code_cell(
                 "import sys\n"
@@ -430,6 +447,7 @@ def build_notebook(summary: dict[str, object], notebook_path: Path) -> None:
                 "\n"
                 f"analyzer = DataAnalyzer(PROJECT_ROOT / '{summary['data_file']}')\n"
                 "df = analyzer.load_data()\n"
+                f"analyzer.load_image_bank(PROJECT_ROOT / '{summary.get('image_file', str(DEFAULT_IMAGE_IDX))}')\n"
                 "df.info()\n"
                 "df.head()\n"
             ),
@@ -593,15 +611,17 @@ def main() -> None:
     evidence_dir.mkdir(parents=True, exist_ok=True)
     notebook_path = resolve_path(args.notebook)
     data_file = resolve_data_file(args.data_dir, args.dataset, args.input_csv, args.skip_download)
+    image_file = resolve_image_file(args.image_idx, args.skip_download)
 
     nrows = None if args.max_rows == 0 else args.max_rows
     analyzer = DataAnalyzer(data_file)
     df = analyzer.load_data(nrows=nrows)
+    analyzer.load_image_bank(image_file)
     basic_eda = capture_basic_eda(df, evidence_dir)
     missing_before = df.isna().sum()
 
     df = analyzer.handle_missing_values(numeric_strategy="group_median", group_col="category")
-    df = analyzer.engineer_multimodal_features(image_size=8, store_arrays=False)
+    df = analyzer.engineer_multimodal_features(store_arrays=False)
     outliers, outlier_bounds = analyzer.detect_outliers("unit_price", threshold=args.iqr_threshold)
     df = analyzer.cap_outliers("unit_price", threshold=args.iqr_threshold, output_col="unit_price_capped")
     if {"quantity", "unit_price_capped"}.issubset(df.columns):
@@ -630,6 +650,13 @@ def main() -> None:
         evidence_dir=evidence_dir,
     )
     summary["basic_eda"] = basic_eda
+    summary["image_file"] = (
+        str(image_file.relative_to(PROJECT_ROOT)).replace("\\", "/")
+        if image_file.is_relative_to(PROJECT_ROOT)
+        else str(image_file)
+    )
+    summary["image_bank_shape"] = list(analyzer.image_bank.shape)
+    summary["product_image_count"] = int(analyzer.image_tensor.shape[0])
     (evidence_dir / "analysis_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2),
         encoding="utf-8",

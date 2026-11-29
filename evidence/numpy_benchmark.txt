@@ -1,11 +1,13 @@
-NumPy vectorization benchmark (image_mean/image_std/edge_strength)
-date: 2026-11-29 02:05:35
+NumPy vectorization benchmark (image_mean/image_std/edge_strength) on real Fashion-MNIST images
+date: 2026-11-29 10:35:25
 python: 3.12.14 | numpy: 2.4.5 | machine: AMD64
-tensor shape: (541909, 8, 8), dtype: float32, contiguous: True, nbytes: 138.7 MB
+images: 60,000, dtype: float32, contiguous: True
+results verified equal (assert_allclose rtol=1e-4) between vectorized and loop implementations
 
-vectorized (mean/std axis=(1,2) + np.diff, best of 3): 172.91 ms
-python row loop (row.mean()/row.std() x 541,909, single run): 15013.27 ms
-speedup: 86.8x
+resolution | tensor MB | vectorized (best of 3) | python loop (1 run) | speedup
+28x28 | 188.2 | 321.88 ms | 1728.40 ms | 5.4x
+14x14 | 47.0 | 53.62 ms | 1604.63 ms | 29.9x
+7x7 | 11.8 | 15.05 ms | 1558.18 ms | 103.6x
 
 SIMD dispatch config:
   BLAS provider: scipy-openblas 0.3.31.188.0

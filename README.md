@@ -2,7 +2,7 @@
 
 ## 프로젝트 개요
 
-이 프로젝트는 이커머스 거래 데이터를 수치형 거래 정보, 상품명 텍스트, 범주형 상품군, 날짜형 주문 이력, NumPy 이미지 배열 피처로 통합 처리하는 분석 파이프라인이다. `src/pipeline.py`의 `DataAnalyzer` 클래스가 데이터 로드, 결측치 대치, IQR 이상치 탐지, 멀티 모달 피처 엔지니어링, RFM 고객 세분화를 담당하고, `scripts/run.py`가 전체 분석과 evidence 생성을 한 번에 실행한다.
+이 프로젝트는 이커머스 거래 데이터를 수치형 거래 정보, 상품명 텍스트, 범주형 상품군, 날짜형 주문 이력, Fashion-MNIST 실제 이미지 배열에서 추출한 NumPy 피처로 통합 처리하는 분석 파이프라인이다. `src/pipeline.py`의 `DataAnalyzer` 클래스가 데이터 로드, 결측치 대치, IQR 이상치 탐지, 멀티 모달 피처 엔지니어링, RFM 고객 세분화를 담당하고, `scripts/run.py`가 전체 분석과 evidence 생성을 한 번에 실행한다.
 
 분석 결과는 `evidence/`에 저장했다. 전체 실행 기준 데이터는 541,909건, 정규화 후 기본 컬럼은 10개, 피처 엔지니어링 후 분석 컬럼은 17개이며, RFM에 사용된 고객 수는 4,338명이다. 주문 기간은 2010-12-01부터 2011-12-09까지이고 Recency 기준일은 데이터의 최종 거래일인 2011-12-09로 정의했다.
 
@@ -16,14 +16,25 @@
 | 원본 크기 | 541,909행, 원본 8개 컬럼 |
 | 주요 컬럼 | `InvoiceNo`, `StockCode`, `Description`, `Quantity`, `InvoiceDate`, `UnitPrice`, `CustomerID`, `Country` |
 | RFM 필수 컬럼 | `customer_id`, `order_date`, `amount = quantity * unit_price` |
-| 데이터 유형 | 수치형: 수량/단가/금액, 텍스트: 상품명, 범주형: 국가/파생 상품군, 날짜형: 주문일, 배열형: 상품 식별자 기반 8x8 NumPy 배열 |
+| 이미지 원천 | Fashion-MNIST 학습 이미지 60,000장(28x28 8비트 그레이스케일), Zalando Research |
+| 이미지 링크 | <https://github.com/zalandoresearch/fashion-mnist> |
+| 이미지 라이선스 | MIT License |
+| 데이터 유형 | 수치형: 수량/단가/금액, 텍스트: 상품명, 범주형: 국가/파생 상품군, 날짜형: 주문일, 배열형: 상품별 Fashion-MNIST 28x28 NumPy 배열 |
 
-원천 거래 로그에는 상품 이미지 파일이 포함되어 있지 않다. 이미지 전용 라이브러리 없이 배열 피처 처리 능력을 검증하기 위해 `StockCode`와 `Description`을 해시해 각 상품 행의 재현 가능한 8x8 그레이스케일 배열을 만들었다. 실제 서비스 적용에서는 이 부분을 카탈로그 이미지 CDN에서 읽은 NumPy 배열로 교체하면 되고, 이후 평균/표준편차/엣지 강도 계산 로직은 동일하게 사용할 수 있다.
+원천 거래 로그에는 상품 이미지가 포함되어 있지 않아 공개 이미지 데이터셋인 Fashion-MNIST를 결합했다. IDX 파일은 16바이트 헤더 뒤에 픽셀이 이어지는 구조라 `load_image_bank()`가 `gzip`과 `np.frombuffer`만으로 `(60000, 28, 28)` 배열로 읽으며, OpenCV나 Pillow 같은 이미지 라이브러리는 쓰지 않는다. 고유 `StockCode` 4,070개를 해시해 이미지 인덱스에 결정적으로 매핑하므로 같은 상품은 항상 같은 이미지를 받고, 재실행해도 결과가 같다.
+
+한계: 이 매핑은 의미 기반이 아니다. Online Retail 상품은 가정용품·선물류이고 Fashion-MNIST는 의류 10종이라 이미지 내용이 실제 상품과 무관하다. 따라서 이미지 피처와 가격·금액의 상관(|r| 약 0.00~0.02)은 의미 있는 신호가 아니다. 이 프로젝트에서 이미지의 역할은 실제 픽셀 배열에서 벡터 연산으로 피처를 추출하는 파이프라인을 검증하는 것이다. 실제 카탈로그 이미지가 있다면 `image_col`에 배열을 넣어 같은 피처 추출 경로를 쓰면 된다.
 
 다운로드 명령:
 
 ```bash
 kaggle datasets download -d carrie1/ecommerce-data -p data/ecommerce/ --unzip
+```
+
+Fashion-MNIST는 `scripts/run.py`가 `data/fashion_mnist/`에 없을 때 자동으로 내려받는다. 수동으로 받으려면 다음과 같이 한다.
+
+```bash
+curl -L -o data/fashion_mnist/train-images-idx3-ubyte.gz https://github.com/zalandoresearch/fashion-mnist/raw/master/data/fashion/train-images-idx3-ubyte.gz
 ```
 
 ## 실행 방법
@@ -57,14 +68,16 @@ docker run --rm -v %USERPROFILE%\.kaggle:/root/.kaggle ecommerce-rfm
 |---|---:|---|
 | `--dataset` | `carrie1/ecommerce-data` | 과제 선호 데이터셋인 UCI Online Retail Kaggle 미러를 그대로 사용한다. |
 | `--max-rows` | `0` | `0`은 전체 데이터를 의미한다. 빠른 확인이 필요할 때만 50,000 같은 값으로 줄인다. |
+| `--image-idx` | `data/fashion_mnist/train-images-idx3-ubyte.gz` | 상품에 매핑할 Fashion-MNIST IDX3 이미지 파일이다. 없으면 공식 저장소에서 내려받는다. |
 | `--iqr-threshold` | `1.5` | Tukey fence 표준값이며, 단가 기준 Q1=1.25, Q3=4.13, 상한=8.45를 만든다. |
-| `--skip-download` | 꺼짐 | CI나 오프라인 환경에서 이미 존재하는 CSV만 사용하도록 강제할 때 쓴다. |
+| `--skip-download` | 꺼짐 | CI나 오프라인 환경에서 이미 존재하는 CSV와 이미지 파일만 사용하도록 강제할 때 쓴다. |
 
 ## 파일 구조
 
 ```text
 src/pipeline.py                  # DataAnalyzer OOP 파이프라인
 scripts/run.py                   # 데이터 로드 -> 전처리 -> EDA/RFM -> evidence 저장 단일 진입점
+scripts/benchmark_numpy.py       # 벡터화 대비 행 반복문 성능 실측
 notebooks/analysis_report.ipynb  # 분석 리포트 노트북
 tests/test_pipeline.py           # 핵심 메서드 단위 테스트
 evidence/                        # 실행 결과, 표, 그래프, 요약 로그
@@ -81,33 +94,42 @@ Dockerfile                       # 컨테이너 실행 환경
 | `load_data()` | Kaggle/UCI 컬럼명을 `invoice_no`, `stock_code`, `product_name`, `quantity`, `order_date`, `unit_price`, `customer_id`, `country`로 표준화하고 `amount`, `category`를 추가한다. | `nrows`, `encoding` |
 | `handle_missing()` | 과제 명세의 정식 메서드명은 `handle_missing_values()`이며, 이 메서드는 짧은 이름으로 호출하려는 경우를 위한 호환 별칭이다. 동일한 파라미터로 위임한다. | `handle_missing_values()`와 동일 |
 | `handle_missing_values()` | 상품군별 중앙값/평균으로 수치 결측치를 대치하고 텍스트 결측치를 지정 문자열로 채운다. | `numeric_strategy`, `group_col`, `numeric_cols`, `text_fill` |
-| `engineer_multimodal_features()` | 상품명 단어 수/길이와 8x8 이미지 배열의 평균, 표준편차, 엣지 강도를 생성한다. `image_col`이 있으면 `ast.literal_eval` 또는 `np.fromstring`으로 CSV 문자열 배열을 복구한다. | `image_size`, `image_col`, `store_arrays` |
+| `load_image_bank()` | Fashion-MNIST IDX3 파일을 `gzip`과 `np.frombuffer`로 읽어 `(N, H, W)` `uint8` 배열로 보관한다. 매직 넘버와 페이로드 크기를 검증한다. | `path` |
+| `engineer_multimodal_features()` | 상품명 단어 수/길이와 이미지 배열의 평균, 표준편차, 엣지 강도를 생성한다. 이미지 소스는 `image_col` > `load_image_bank()` 결과 > 생성 배열 순으로 선택한다. 이미지 은행이 있으면 고유 상품마다 이미지를 매핑해 상품 단위로 한 번만 계산하고 전체 행에 인덱싱으로 확장한다. `image_col`이 있으면 `ast.literal_eval` 또는 `np.fromstring`으로 CSV 문자열 배열을 복구한다. | `image_size`, `image_col`, `store_arrays` |
 | `detect_outliers()` | Q1, Q3, IQR, 하한, 상한을 직접 계산해 이상치 행과 경계를 반환한다. | `column`, `threshold` |
 | `cap_outliers()` | IQR 경계로 winsorizing한 컬럼을 추가한다. | `column`, `threshold`, `output_col` |
 | `calculate_rfm()` | 고객별 Recency, Frequency, Monetary와 1~5점 R/F/M 점수, 세그먼트를 계산한다. | `customer_col`, `date_col`, `amount_col`, `reference_date` |
 
-이미지 피처는 반복문으로 행마다 처리하지 않고 `image_tensor.mean(axis=(1, 2))`, `image_tensor.std(axis=(1, 2))`, `np.diff()`를 사용해 전체 배열을 한 번에 계산한다. 텍스트 피처는 Pandas 문자열 벡터 연산으로 `name_word_count`, `name_length`를 만든다. 실제 이미지 배열 컬럼이 제공되는 경우 리스트 문자열(`"[[0, 1], [2, 3]]"`)과 공백 구분 문자열(`"0 1 2 3"`)을 모두 NumPy 배열로 복구한 뒤 동일한 벡터 연산 경로를 사용한다.
+이미지 피처는 반복문으로 행마다 처리하지 않고 `image_tensor.mean(axis=(1, 2))`, `image_tensor.std(axis=(1, 2))`, `np.diff()`를 사용해 전체 배열을 한 번에 계산한다. 이미지 은행을 쓰는 경우 고유 상품 4,070개의 `(4070, 28, 28)` 텐서(약 12.8MB)에서 피처를 한 번 계산한 뒤, `np.unique(..., return_inverse=True)`가 만든 인덱스로 541,909행에 확장한다. 같은 상품이 수백 번 반복되는 거래 로그에서 행마다 이미지를 만들면 `(541909, 28, 28)` `float32`로 약 1.7GB가 되지만, 상품 단위 계산은 이를 피한다. 텍스트 피처는 Pandas 문자열 벡터 연산으로 `name_word_count`, `name_length`를 만든다. 실제 이미지 배열 컬럼이 제공되는 경우 리스트 문자열(`"[[0, 1], [2, 3]]"`)과 공백 구분 문자열(`"0 1 2 3"`)을 모두 NumPy 배열로 복구한 뒤 동일한 벡터 연산 경로를 사용한다.
 
 ### 왜 벡터 연산이 빠른가: 메모리 연속성과 SIMD
 
-`_generate_product_image_tensor()`는 해시 결과를 `(N, 8, 8)` 크기의 C-연속(contiguous) `float32` 하나의 배치로 할당해 반환한다. 이 구조가 행 반복문보다 빠른 이유는 세 겹이다.
+`load_image_bank()`는 이미지를 `(N, 28, 28)` C-연속(contiguous) 배열 하나로 읽는다. 벡터 연산이 Python 행 반복문보다 빠른 이유는 세 겹이다.
 
-1. **메모리 연속성과 캐시 지역성**: 텐서가 C-순서로 연속 배치되어 있어 `mean(axis=(1, 2))` 같은 축 연산이 메모리를 순차 접근한다. 행마다 객체가 흩어진 리스트와 달리 캐시 라인 단위로 로딩되어 행 접근마다 발생하는 포인터 추적이 사라진다. 벤치마크 기준 텐서 메모리 레이아웃은 `contiguous: True`, 138.7 MB 단일 배치다.
-2. **명령어 수준 병렬(SIMD)**: NumPy는 실행 환경의 CPU 확장까지 연산을 디스패치한다. 이 실행 환경의 CPU는 AVX-512까지 지원하지만 NumPy 디스패치 타깃은 `X86_V3`(AVX2+FMA3 수준)로 기록됐고, 256비트 레지스터 하나에 `float32` 8개를 담아 명령어 하나로 처리해 덧셈·제곱 같은 요소별 연산의 처리량이 반복문 대비 배수로 증가한다. 감지된 SIMD 기능과 디스패치 타깃은 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 기록했으며, 재현은 `python scripts/benchmark_numpy.py`다.
-3. **인터프리터 오버헤드 제거**: 행 반복문은 행마다 Python 객체 생성·박스킹·메서드 호출이 발생하지만, 축 지정 호출은 이 오버헤드가 배치 전체에서 1회다. 부수적으로 `mean`/`std`는 내부적으로 페어와(pairwise) 감산을 사용해 순차 합산보다 수치 안정성이 좋다.
+1. **메모리 연속성과 캐시 지역성**: 텐서가 C-순서로 연속 배치되어 있어 `mean(axis=(1, 2))` 같은 축 연산이 메모리를 순차 접근한다. 객체가 흩어진 리스트와 달리 캐시 라인 단위로 로딩되어 행 접근마다 발생하는 포인터 추적이 사라진다. 벤치마크의 텐서도 `contiguous: True`다.
+2. **명령어 수준 병렬(SIMD)**: NumPy는 실행 환경의 CPU 확장까지 연산을 디스패치한다. 이 환경의 CPU는 AVX-512까지 지원하지만 NumPy 디스패치 타깃은 `X86_V3`(AVX2+FMA3 수준)로 기록됐고, 256비트 레지스터 하나에 `float32` 8개를 담아 명령어 하나로 처리한다. 다만 데이터가 커지면 연산이 메모리 대역폭에 묶여 SIMD 이점이 줄어든다. 아래 28x28 결과가 이 효과를 보여 준다.
+3. **인터프리터 오버헤드 제거**: 행 반복문은 이미지마다 Python 객체 생성과 메서드 호출이 발생하지만, 축 지정 호출은 이 오버헤드가 배치 전체에서 1회다. 부수적으로 `mean`/`std`는 내부적으로 페어와(pairwise) 합산을 사용해 순차 합산보다 수치 안정성이 좋다.
 
-전체 541,909행 텐서 실측 결과, 이미지 평균·표준편차·엣지 강도 3종 산출에 벡터화는 172.91ms, 동일 계산을 행 반복문으로 처리하면 15,013.27ms로 **약 87배** 차이였다. 3회 반복한 벡터화 최소값 기준이며 정밀 수치와 실행 환경 정보는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 있다.
+Fashion-MNIST 60,000장에서 이미지 평균·표준편차·엣지 강도 3종을 두 방식으로 계산해 결과가 같음(`assert_allclose`)을 확인한 뒤 시간을 쟀다. 해상도는 과제에서 허용한 슬라이싱(`arr[:, ::n, ::n]`) 다운샘플로 바꿨다.
+
+| 해상도 | 텐서 크기 | 벡터화(3회 최소) | 파이썬 행 루프(1회) | 배율 |
+|---|---:|---:|---:|---:|
+| 28x28 | 188.2MB | 321.88ms | 1,728.40ms | 5.4배 |
+| 14x14 | 47.0MB | 53.62ms | 1,604.63ms | 29.9배 |
+| 7x7 | 11.8MB | 15.05ms | 1,558.18ms | 103.6배 |
+
+해석: 행 루프 시간은 해상도와 거의 무관하게 약 1.6초로 일정하다. 60,000회 호출의 고정 오버헤드(호출당 약 26마이크로초)가 지배하기 때문이다. 반면 벡터화 시간은 데이터량에 비례한다. 따라서 속도 향상 배율은 이미지 1장당 계산량 대비 호출 오버헤드의 비율에 달려 있다. 실제 이미지 해상도인 28x28에서는 5.4배이고, 작은 배열일수록 배율이 커진다. 정밀 수치와 SIMD 감지 결과는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 있고, 재현은 `python scripts/benchmark_numpy.py`다.
 
 ### 대규모 확장: 청크 처리와 병렬화 권장안
 
-현재 전 구간은 단일 프로세스에서 동작한다. 데이터가 수십 배 커질 경우 적용 순서를 권장안으로 정리한다.
+현재 파이프라인은 이미지 피처를 상품 단위로 한 번만 계산하므로 54만 행 규모에서는 이미지 처리가 병목이 아니다. 아래는 상품 수나 이미지 해상도가 크게 늘어나거나 거래 로그가 수십 배 커질 때의 권장안이다.
 
 | 단계 | 방식 | 적용 지점 | 기대 효과 |
 |---|---|---|---|
-| 1 | 청크 처리 | `pd.read_csv(chunksize=…)`로 청크마다 로드 → 전처리·피처 생성 후 축적 | 이미지 텐서 피크 메모리를 청크 단위로 제한 (전체 배치 138.7 MB가 상시로 확보되는 구조 대체) |
-| 2 | 프로세스 병렬 | `ProcessPoolExecutor`로 해시·텐서 생성·피처 축약을 청크 단위로 분할 | CPU 바운드 구간을 코어 수만큼 병렬화. GIL에 묶이는 Python 라우팅 구간은 스레드보다 프로세스 병렬이 안전 |
-| 3 | 분산 프레임워크 | Dask DataFrame / Ray Dataset으로 위 청크 파이프라인을 클러스터로 확장 | 단일 머리의 메모리·코어 한계를 넘을 때. `DataAnalyzer` 메서드가 DataFrame 입출력이라 래핑 비용이 낮다 |
-| 4 | GPU 배치 처리 | 텐서 생성 후 CuPy로 전환해 동일 `mean/std/diff` 커널 실행 | 10^7 행 이상 또는 실제 카탈로그 이미지 임베딩 도입 시 검토 |
+| 1 | 청크 처리 | `pd.read_csv(chunksize=…)`로 청크마다 로드 → 전처리·피처 생성 후 축적 | 거래 로그 피크 메모리를 청크 단위로 제한. 이미지 피처는 상품 단위 결과를 재사용 |
+| 2 | 프로세스 병렬 | `ProcessPoolExecutor`로 이미지 인덱싱·피처 축약을 상품 청크 단위로 분할 | CPU 바운드 구간을 코어 수만큼 병렬화. GIL에 묶이는 Python 구간은 스레드보다 프로세스 병렬이 안전 |
+| 3 | 분산 프레임워크 | Dask DataFrame / Ray Dataset으로 위 청크 파이프라인을 클러스터로 확장 | 단일 머신의 메모리·코어 한계를 넘을 때. `DataAnalyzer` 메서드가 DataFrame 입출력이라 래핑 비용이 낮다 |
+| 4 | GPU 배치 처리 | 텐서 생성 후 CuPy로 전환해 동일 `mean/std/diff` 커널 실행 | 상품 이미지가 수백만 장이거나 고해상도 카탈로그 이미지를 도입할 때 검토. 메모리 대역폭 병목에서 GPU 이점이 크다 |
 
 트러블슈팅의 `--max-rows` 샘플 실행은 1단계의 축약형이며, 단계 2~4는 전제 조건(데이터 규모·인프라)이 갖춰진 환경의 개선안이다.
 
@@ -153,14 +175,15 @@ IQR 단가 이상치 탐지 결과 Q1=1.25, Q3=4.13, IQR=2.88, 하한=-3.07, 상
 | `unit_price` | 4.61 | 2.08 | 96.76 | 1.25 | 4.13 | 평균보다 중앙값이 대표값으로 더 안정적이다. |
 | `amount` | 17.99 | 9.75 | 378.81 | 3.40 | 17.40 | 매출 합계 분석은 양수 거래 필터링이 필요하다. |
 | `name_word_count` | 4.37 | 4.00 | 1.11 | 4.00 | 5.00 | 상품명은 대체로 4~5단어라 검색 키워드 확장 여지가 제한적이다. |
-| `image_mean` | 127.44 | 127.38 | 5.41 | 123.63 | 131.13 | 상품 배열 밝기는 중앙값 주변에 밀집한다. |
-| `edge_strength` | 76.59 | 76.84 | 7.57 | 71.50 | 81.82 | 이미지 배열의 경계 변화량은 상품 식별자 차이를 수치화한다. |
+| `image_mean` | 73.29 | 69.14 | 33.40 | 46.10 | 98.53 | 상품별 이미지 밝기는 0~255 범위에서 넓게 퍼진다. 어두운 배경의 의류 이미지라 중앙값이 중간 밝기보다 낮다. |
+| `edge_strength` | 19.54 | 18.77 | 5.27 | 15.98 | 22.41 | 인접 픽셀 차이의 평균으로, 윤곽이 복잡한 이미지일수록 커진다. |
 
 상관계수 해석:
 
 - `quantity`와 `amount`의 상관계수는 0.887로 강하다. 거래 금액은 단가보다 수량 변화에 더 민감하므로 묶음 구매와 대량 주문 관리가 매출 예측에 중요하다.
-- `image_std`와 `edge_strength`의 상관계수는 0.235로 약한 양의 관계다. 배열 내 픽셀 변동성이 클수록 경계 강도도 커지지만, 가격이나 금액을 직접 설명할 정도는 아니다.
+- `image_mean`과 `image_std`의 상관계수는 0.765로 강한 양의 관계다. 밝은 픽셀이 많은 이미지일수록 배경(0)과의 편차도 커지므로 두 피처는 중복 정보가 많고, 모델에는 하나만 쓰거나 차원 축소가 필요하다.
 - `name_word_count`와 `unit_price_capped`의 상관계수는 -0.031로 거의 0에 가깝다. 상품명 길이만으로 가격대를 추정하기 어렵고, 카테고리/브랜드/원가 같은 추가 피처가 필요하다.
+- 이미지 피처와 `unit_price_capped`의 상관은 -0.003~0.024로 사실상 0이다. 이미지를 상품에 인위적으로 매핑했으므로 당연한 결과이며, 이미지 피처가 가격이나 금액을 설명한다고 해석하면 안 된다.
 
 ## 시각화 evidence
 
@@ -302,7 +325,8 @@ RFM 세분화는 기술 통계 기반의 무감독 규칙이다. 지도학습으
 
 - 고객 ID 결측을 임의로 채우면 서로 다른 고객의 거래가 합쳐져 Frequency와 Monetary가 부풀려진다. 그래서 결측 고객 ID는 RFM에서 제외했다.
 - 음수 수량과 음수 금액은 취소/반품을 의미할 수 있다. RFM은 양수 거래만 사용하고, EDA에는 원본 분포와 이상치 처리 결과를 모두 남겼다.
-- 기본 상품 이미지 배열은 실제 사진이 아니라 원천 상품 식별자에서 만든 재현 가능한 배열 피처다. 가격 예측이나 시각 품질 평가에는 사용할 수 없고, 실제 이미지가 제공되면 `image_col`에 배열 문자열 또는 NumPy 배열을 넣어 같은 피처 추출 메서드로 대체해야 한다.
+- 상품에 결합한 Fashion-MNIST 이미지는 실제 픽셀 배열이지만 `StockCode` 해시로 매핑한 것이라 상품의 실제 외형과 무관하다. 가격 예측이나 상품 품질 평가에는 사용할 수 없다. 실제 카탈로그 이미지가 제공되면 `image_col`에 배열 문자열 또는 NumPy 배열을 넣어 같은 피처 추출 메서드로 대체해야 한다.
+- 해시 매핑에서는 서로 다른 상품이 같은 이미지를 받는 충돌이 생긴다. 실측으로 고유 상품 4,070개가 3,937장의 이미지에 대응했고, 127쌍(상품 260개, 6.4%)이 이미지를 공유한다. 생일 문제로 예상되는 수준이며, 이미지 피처로 상품을 식별하면 안 되는 이유이기도 하다. 충돌을 없애려면 매핑을 비복원 추출이나 순번 방식으로 바꿔야 하지만, 이 프로젝트의 목적(피처 추출 파이프라인 검증)에는 영향이 없어 유지했다.
 - 단가 이상치 상한 8.45는 전체 상품을 하나의 분포로 본 값이다. 카테고리별 고가 상품이 많은 실제 서비스에서는 카테고리별 IQR 또는 마진 기반 임계값을 별도로 검증해야 한다.
 - Recency 기준일은 데이터 최종 거래일이다. 운영 환경에서는 분석 실행일 또는 캠페인 발송일을 기준으로 고정해야 세그먼트가 시간에 따라 일관된다.
 
@@ -345,4 +369,4 @@ python scripts/benchmark_numpy.py
 | [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt) | 벡터화 대비 행 반복문 실측 성능과 SIMD 감지 결과 |
 | [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북(전체 실행 출력 포함) |
 
-단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드 `handle_missing_values()`와 호환 별칭 `handle_missing()`의 동등성, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 9개 테스트 통과.
+단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드 `handle_missing_values()`와 호환 별칭 `handle_missing()`의 동등성, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, IDX 이미지 파일 읽기와 비정상 파일 거부, 상품 단위 이미지 피처의 행 확장, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 12개 테스트 통과.

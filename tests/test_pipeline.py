@@ -1,7 +1,10 @@
+import gzip
+import struct
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.pipeline import DataAnalyzer
 
@@ -106,6 +109,66 @@ def test_iqr_outlier_detection_reports_bounds_and_rows(tmp_path):
 
     assert bounds["lower"] < bounds["upper"]
     assert outliers["unit_price"].tolist() == [1000.0]
+
+
+def write_idx_images(path: Path, images: np.ndarray) -> Path:
+    count, height, width = images.shape
+    with gzip.open(path, "wb") as handle:
+        handle.write(struct.pack(">IIII", 0x00000803, count, height, width))
+        handle.write(images.astype(np.uint8).tobytes())
+    return path
+
+
+def test_load_image_bank_reads_idx_without_image_library(tmp_path):
+    images = np.arange(5 * 4 * 4, dtype=np.uint8).reshape(5, 4, 4)
+    analyzer = DataAnalyzer(write_sample_csv(tmp_path))
+
+    bank = analyzer.load_image_bank(write_idx_images(tmp_path / "images.idx.gz", images))
+
+    assert bank.shape == (5, 4, 4)
+    np.testing.assert_array_equal(bank, images)
+
+
+def test_load_image_bank_rejects_non_idx_file(tmp_path):
+    bad = tmp_path / "bad.gz"
+    with gzip.open(bad, "wb") as handle:
+        handle.write(struct.pack(">IIII", 0x1234, 1, 2, 2) + bytes(4))
+    analyzer = DataAnalyzer(write_sample_csv(tmp_path))
+
+    with pytest.raises(ValueError, match="Not an IDX3"):
+        analyzer.load_image_bank(bad)
+
+
+def test_image_bank_features_are_computed_per_product_and_broadcast_to_rows(tmp_path):
+    df = pd.DataFrame(
+        {
+            "InvoiceNo": ["A1", "A2", "A3", "A4"],
+            "StockCode": ["S1", "S2", "S1", "S2"],
+            "Description": ["RED MUG", "BLUE BAG", "RED MUG", "BLUE BAG"],
+            "Quantity": [1, 2, 3, 4],
+            "InvoiceDate": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"],
+            "UnitPrice": [10.0, 20.0, 10.0, 20.0],
+            "CustomerID": [1, 2, 1, 2],
+            "Country": ["UK", "UK", "UK", "UK"],
+        }
+    )
+    csv_path = tmp_path / "products.csv"
+    df.to_csv(csv_path, index=False)
+    images = np.random.default_rng(0).integers(0, 256, size=(7, 4, 4), dtype=np.uint8)
+    analyzer = DataAnalyzer(csv_path)
+    analyzer.load_data()
+    analyzer.load_image_bank(write_idx_images(tmp_path / "images.idx.gz", images))
+
+    featured = analyzer.engineer_multimodal_features(store_arrays=False)
+
+    assert analyzer.image_tensor.shape == (2, 4, 4)
+    assert featured.loc[0, "image_mean"] == featured.loc[2, "image_mean"]
+    assert featured.loc[1, "image_std"] == featured.loc[3, "image_std"]
+    product_means = analyzer.image_tensor.mean(axis=(1, 2))
+    np.testing.assert_allclose(featured["image_mean"].to_numpy(), product_means[[0, 1, 0, 1]])
+    bank_images = [image.astype(np.float32) for image in images]
+    for product_image in analyzer.image_tensor:
+        assert any(np.array_equal(product_image, candidate) for candidate in bank_images)
 
 
 def test_multimodal_feature_engineering_uses_numpy_tensor(tmp_path):

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import ast
+import gzip
+import struct
 from pathlib import Path
 from typing import Iterable
 
 import numpy as np
 import pandas as pd
+
+IDX_IMAGE_MAGIC = 0x00000803
 
 
 class DataAnalyzer:
@@ -59,6 +63,7 @@ class DataAnalyzer:
         self.raw_df: pd.DataFrame | None = None
         self.df: pd.DataFrame | None = None
         self.image_tensor: np.ndarray | None = None
+        self.image_bank: np.ndarray | None = None
         self.rfm: pd.DataFrame | None = None
 
     def load_data(self, nrows: int | None = None, encoding: str | None = None) -> pd.DataFrame:
@@ -132,13 +137,39 @@ class DataAnalyzer:
         """호환용 별칭: 정식 메서드 `handle_missing_values`에 그대로 위임한다."""
         return self.handle_missing_values(**kwargs)
 
+    def load_image_bank(self, path: str | Path) -> np.ndarray:
+        """Load an IDX3 image file (e.g. Fashion-MNIST) as a (N, H, W) uint8 array.
+
+        The IDX format is a 16-byte header followed by raw pixels, so NumPy alone can read it
+        without any image library.
+        """
+        image_path = Path(path)
+        if not image_path.exists():
+            raise FileNotFoundError(f"Image file not found: {image_path}")
+        opener = gzip.open if image_path.suffix == ".gz" else open
+        with opener(image_path, "rb") as handle:
+            magic, count, height, width = struct.unpack(">IIII", handle.read(16))
+            if magic != IDX_IMAGE_MAGIC:
+                raise ValueError(f"Not an IDX3 image file (magic={magic:#x}): {image_path}")
+            pixels = np.frombuffer(handle.read(), dtype=np.uint8)
+        if pixels.size != count * height * width:
+            raise ValueError(f"IDX payload size {pixels.size} does not match header {count}x{height}x{width}")
+        self.image_bank = pixels.reshape(count, height, width)
+        return self.image_bank
+
     def engineer_multimodal_features(
         self,
         image_size: int = 8,
         image_col: str | None = None,
         store_arrays: bool = True,
     ) -> pd.DataFrame:
-        """Create text and NumPy image-array features with vectorized operations."""
+        """Create text and NumPy image-array features with vectorized operations.
+
+        Image source priority: `image_col` (arrays in the frame) > `image_bank` (real images mapped
+        per product) > generated hash arrays. With an image bank, features are computed once per
+        unique product and broadcast to rows, and the bank keeps its native resolution, so
+        `image_size` does not apply to it.
+        """
         if image_size < 2:
             raise ValueError("image_size must be at least 2")
 
@@ -147,19 +178,27 @@ class DataAnalyzer:
         df["name_word_count"] = product_names.str.split().str.len()
         df["name_length"] = product_names.str.len()
 
+        row_index = None
         if image_col and image_col in df.columns:
             tensor = self._stack_image_column(df[image_col], image_size=image_size)
+        elif self.image_bank is not None:
+            tensor, row_index = self._product_image_tensor(df)
         else:
             tensor = self._generate_product_image_tensor(df, image_size=image_size)
 
         self.image_tensor = tensor
-        df["image_mean"] = tensor.mean(axis=(1, 2))
-        df["image_std"] = tensor.std(axis=(1, 2))
         x_edges = np.abs(np.diff(tensor, axis=2)).mean(axis=(1, 2))
         y_edges = np.abs(np.diff(tensor, axis=1)).mean(axis=(1, 2))
-        df["edge_strength"] = (x_edges + y_edges) / 2.0
+        features = {
+            "image_mean": tensor.mean(axis=(1, 2)),
+            "image_std": tensor.std(axis=(1, 2)),
+            "edge_strength": (x_edges + y_edges) / 2.0,
+        }
+        for name, values in features.items():
+            df[name] = values if row_index is None else values[row_index]
         if store_arrays:
-            df["image_array"] = pd.Series(list(tensor.astype(np.uint8)), index=df.index)
+            row_tensor = tensor if row_index is None else tensor[row_index]
+            df["image_array"] = pd.Series(list(row_tensor.astype(np.uint8)), index=df.index)
 
         self.df = df
         return df.copy()
@@ -296,6 +335,15 @@ class DataAnalyzer:
         conditions = [text.str.contains(pattern, regex=True, na=False) for _, pattern in self.CATEGORY_RULES]
         choices = [label for label, _ in self.CATEGORY_RULES]
         return np.select(conditions, choices, default="Misc")
+
+    def _product_image_tensor(self, df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        """Map each unique stock code to one bank image; return (P, H, W) tensor and row->product index."""
+        if "stock_code" not in df.columns:
+            raise KeyError("stock_code column is required to map product images")
+        codes, row_index = np.unique(df["stock_code"].fillna("").astype(str).to_numpy(dtype=str), return_inverse=True)
+        hashes = pd.util.hash_pandas_object(pd.Series(codes), index=False).to_numpy(dtype=np.uint64)
+        bank_index = (hashes % np.uint64(len(self.image_bank))).astype(np.intp)
+        return self.image_bank[bank_index].astype(np.float32), row_index.reshape(-1)
 
     def _generate_product_image_tensor(self, df: pd.DataFrame, image_size: int) -> np.ndarray:
         stock = df.get("stock_code", pd.Series("", index=df.index)).fillna("").astype(str)

@@ -20,7 +20,7 @@
   "unit_price_median": 2.08,
   "amount_mean": 17.987794876999644,
   "amount_q3": 17.4,
-  "image_mean_avg": 127.4443359375,
+  "image_mean_avg": 73.28536987304688,
   "top_segment": {
     "name": "Churned",
     "customers": 1564
@@ -121,16 +121,16 @@
       "correlation": 0.8866810911791394
     },
     {
-      "pair": "edge_strength-image_std",
-      "correlation": 0.235137212081123
+      "pair": "image_mean-image_std",
+      "correlation": 0.7652103332813319
     },
     {
-      "pair": "name_word_count-image_std",
-      "correlation": 0.038056871392469015
+      "pair": "edge_strength-image_mean",
+      "correlation": 0.478575500217795
     },
     {
-      "pair": "image_mean-name_word_count",
-      "correlation": -0.03530207060169012
+      "pair": "image_std-edge_strength",
+      "correlation": 0.3429592884171785
     },
     {
       "pair": "name_word_count-unit_price_capped",
@@ -221,5 +221,12 @@
     ],
     "info": "<class 'pandas.DataFrame'>\nRangeIndex: 541909 entries, 0 to 541908\nData columns (total 10 columns):\n #   Column        Non-Null Count   Dtype         \n---  ------        --------------   -----         \n 0   invoice_no    541909 non-null  str           \n 1   stock_code    541909 non-null  str           \n 2   product_name  540455 non-null  str           \n 3   quantity      541909 non-null  int64         \n 4   order_date    541909 non-null  datetime64[us]\n 5   unit_price    541909 non-null  float64       \n 6   customer_id   406829 non-null  float64       \n 7   country       541909 non-null  str           \n 8   category      541909 non-null  str           \n 9   amount        541909 non-null  float64       \ndtypes: datetime64[us](1), float64(3), int64(1), str(5)\nmemory usage: 41.3 MB\n",
     "describe_path": "evidence/describe.csv"
-  }
+  },
+  "image_file": "data/fashion_mnist/train-images-idx3-ubyte.gz",
+  "image_bank_shape": [
+    60000,
+    28,
+    28
+  ],
+  "product_image_count": 4070
 }
