@@ -129,7 +129,7 @@ class DataAnalyzer:
         return df.copy()
 
     def handle_missing(self, **kwargs) -> pd.DataFrame:
-        """요구 사양 메서드명: `handle_missing_values`의 별칭 래퍼."""
+        """호환용 별칭: 정식 메서드 `handle_missing_values`에 그대로 위임한다."""
         return self.handle_missing_values(**kwargs)
 
     def engineer_multimodal_features(

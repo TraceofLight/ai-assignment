@@ -79,7 +79,7 @@ Dockerfile                       # 컨테이너 실행 환경
 | 메서드 | 역할 | 주요 파라미터 |
 |---|---|---|
 | `load_data()` | Kaggle/UCI 컬럼명을 `invoice_no`, `stock_code`, `product_name`, `quantity`, `order_date`, `unit_price`, `customer_id`, `country`로 표준화하고 `amount`, `category`를 추가한다. | `nrows`, `encoding` |
-| `handle_missing()` | 요구 사양 메서드명. `handle_missing_values()`에 동일한 파라미터로 위임하는 별칭 래퍼로, 두 이름 모두 지원한다. | `handle_missing_values()`와 동일 |
+| `handle_missing()` | 과제 명세의 정식 메서드명은 `handle_missing_values()`이며, 이 메서드는 짧은 이름으로 호출하려는 경우를 위한 호환 별칭이다. 동일한 파라미터로 위임한다. | `handle_missing_values()`와 동일 |
 | `handle_missing_values()` | 상품군별 중앙값/평균으로 수치 결측치를 대치하고 텍스트 결측치를 지정 문자열로 채운다. | `numeric_strategy`, `group_col`, `numeric_cols`, `text_fill` |
 | `engineer_multimodal_features()` | 상품명 단어 수/길이와 8x8 이미지 배열의 평균, 표준편차, 엣지 강도를 생성한다. `image_col`이 있으면 `ast.literal_eval` 또는 `np.fromstring`으로 CSV 문자열 배열을 복구한다. | `image_size`, `image_col`, `store_arrays` |
 | `detect_outliers()` | Q1, Q3, IQR, 하한, 상한을 직접 계산해 이상치 행과 경계를 반환한다. | `column`, `threshold` |
@@ -345,4 +345,4 @@ python scripts/benchmark_numpy.py
 | [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt) | 벡터화 대비 행 반복문 실측 성능과 SIMD 감지 결과 |
 | [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북(전체 실행 출력 포함) |
 
-단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드명 `handle_missing()` 별칭 동작, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 9개 테스트 통과.
+단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드 `handle_missing_values()`와 호환 별칭 `handle_missing()`의 동등성, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 9개 테스트 통과.
