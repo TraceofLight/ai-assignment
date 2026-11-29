@@ -93,7 +93,7 @@ Dockerfile                       # 컨테이너 실행 환경
 `_generate_product_image_tensor()`는 해시 결과를 `(N, 8, 8)` 크기의 C-연속(contiguous) `float32` 하나의 배치로 할당해 반환한다. 이 구조가 행 반복문보다 빠른 이유는 세 겹이다.
 
 1. **메모리 연속성과 캐시 지역성**: 텐서가 C-순서로 연속 배치되어 있어 `mean(axis=(1, 2))` 같은 축 연산이 메모리를 순차 접근한다. 행마다 객체가 흩어진 리스트와 달리 캐시 라인 단위로 로딩되어 행 접근마다 발생하는 포인터 추적이 사라진다. 벤치마크 기준 텐서 메모리 레이아웃은 `contiguous: True`, 138.7 MB 단일 배치다.
-2. **명령어 수준 병렬(SIMD)**: NumPy는 실행 환경의 CPU 확장까지 연산을 디스패치한다. 이 실행 환경에서는 AVX2를 거쳐 `X86_V3`(AVX-512 계열)이 디스패치 타깃으로 감지됐고, `float32` 8~16개를 명령어 하나로 처리해 덧셈·제곱 같은 요소별 연산의 처리량이 반복문 대비 배수로 증가한다. 감지된 SIMD 기능과 디스패치 타깃은 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 기록했으며, 재현은 `python scripts/benchmark_numpy.py`다.
+2. **명령어 수준 병렬(SIMD)**: NumPy는 실행 환경의 CPU 확장까지 연산을 디스패치한다. 이 실행 환경의 CPU는 AVX-512까지 지원하지만 NumPy 디스패치 타깃은 `X86_V3`(AVX2+FMA3 수준)로 기록됐고, 256비트 레지스터 하나에 `float32` 8개를 담아 명령어 하나로 처리해 덧셈·제곱 같은 요소별 연산의 처리량이 반복문 대비 배수로 증가한다. 감지된 SIMD 기능과 디스패치 타깃은 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 기록했으며, 재현은 `python scripts/benchmark_numpy.py`다.
 3. **인터프리터 오버헤드 제거**: 행 반복문은 행마다 Python 객체 생성·박스킹·메서드 호출이 발생하지만, 축 지정 호출은 이 오버헤드가 배치 전체에서 1회다. 부수적으로 `mean`/`std`는 내부적으로 페어와(pairwise) 감산을 사용해 순차 합산보다 수치 안정성이 좋다.
 
 전체 541,909행 텐서 실측 결과, 이미지 평균·표준편차·엣지 강도 3종 산출에 벡터화는 172.91ms, 동일 계산을 행 반복문으로 처리하면 15,013.27ms로 **약 87배** 차이였다. 3회 반복한 벡터화 최소값 기준이며 정밀 수치와 실행 환경 정보는 [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt)에 있다.
