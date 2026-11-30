@@ -99,6 +99,7 @@ Dockerfile                       # 컨테이너 실행 환경
 | `detect_outliers()` | Q1, Q3, IQR, 하한, 상한을 직접 계산해 이상치 행과 경계를 반환한다. | `column`, `threshold` |
 | `cap_outliers()` | IQR 경계로 winsorizing한 컬럼을 추가한다. | `column`, `threshold`, `output_col` |
 | `calculate_rfm()` | 고객별 Recency, Frequency, Monetary와 1~5점 R/F/M 점수, 세그먼트를 계산한다. | `customer_col`, `date_col`, `amount_col`, `reference_date` |
+| `plot_rfm_interactive()` | 보너스 3. `calculate_rfm()` 결과를 plotly.express 산점도(x=Recency, y=Monetary 로그 축, 색상=세그먼트, hover=고객 ID/Frequency/RFM 점수)로 그려 HTML로 저장한다. plotly는 이 메서드 안에서만 지연 import한다. | `rfm_df`, `save_path` |
 
 이미지 피처는 반복문으로 행마다 처리하지 않고 `image_tensor.mean(axis=(1, 2))`, `image_tensor.std(axis=(1, 2))`, `np.diff()`를 사용해 전체 배열을 한 번에 계산한다. 이미지 은행을 쓰는 경우 고유 상품 4,070개의 `(4070, 28, 28)` 텐서(약 12.8MB)에서 피처를 한 번 계산한 뒤, `np.unique(..., return_inverse=True)`가 만든 인덱스로 541,909행에 확장한다. 같은 상품이 수백 번 반복되는 거래 로그에서 행마다 이미지를 만들면 `(541909, 28, 28)` `float32`로 약 1.7GB가 되지만, 상품 단위 계산은 이를 피한다. 텍스트 피처는 Pandas 문자열 벡터 연산으로 `name_word_count`, `name_length`를 만든다. 실제 이미지 배열 컬럼이 제공되는 경우 리스트 문자열(`"[[0, 1], [2, 3]]"`)과 공백 구분 문자열(`"0 1 2 3"`)을 모두 NumPy 배열로 복구한 뒤 동일한 벡터 연산 경로를 사용한다.
 
@@ -219,6 +220,14 @@ IQR 단가 이상치 탐지 결과 Q1=1.25, Q3=4.13, IQR=2.88, 하한=-3.07, 상
 
 보너스 코호트 유지율 히트맵  
 ![코호트](evidence/bonus_cohort_retention_heatmap.png)
+
+### 보너스 3: Plotly 인터랙티브 RFM 시각화
+
+- 결과 파일: [evidence/rfm_interactive.html](evidence/rfm_interactive.html)
+- 설명: 고객 4,338명을 Recency(x)와 Monetary(y, 로그 축) 산점도에 세그먼트별 색상으로 표시한다. 점에 마우스를 올리면 고객 ID, Frequency, RFM 점수를 볼 수 있고 확대/축소와 범례 클릭으로 세그먼트를 켜고 끌 수 있다. 제목은 `Interactive RFM Customer Segments: Recency vs Monetary`, 축은 `Recency (days since last purchase)`와 `Monetary (total spend, log scale)`다.
+- 생성 방법: `scripts/run.py`가 `DataAnalyzer.plot_rfm_interactive()`를 호출해 저장하며, 노트북에도 같은 호출 셀이 있다.
+- 열람 안내: GitHub는 HTML을 렌더링하지 않고 소스만 보여 주므로, 파일을 내려받아 브라우저에서 로컬로 열어야 한다. 차트는 CDN의 plotly.js를 불러오므로 열람 시 인터넷 연결이 필요하다.
+- 의존성 예외: 과제는 plotly 사용을 이 보너스 3에 한해서만 허용한다. `requirements.txt`에 주석으로 명시했고, 메서드 안에서만 import하므로 plotly 없이도 핵심 파이프라인과 나머지 테스트는 동작한다(`scripts/run.py`는 plotly가 없으면 이 HTML만 건너뛴다).
 
 ## RFM 고객 세분화
 
@@ -363,10 +372,11 @@ python scripts/benchmark_numpy.py
 | [evidence/correlation_matrix.csv](evidence/correlation_matrix.csv) | 상관계수 행렬 |
 | [evidence/rfm_customers.csv](evidence/rfm_customers.csv) | 고객별 RFM 점수와 세그먼트 |
 | [evidence/rfm_segment_summary.csv](evidence/rfm_segment_summary.csv) | 세그먼트별 고객 수, 평균 RFM, 매출 비중 |
+| [evidence/rfm_interactive.html](evidence/rfm_interactive.html) | 보너스 3. Plotly 인터랙티브 RFM 산점도(로컬 브라우저로 열람) |
 | [evidence/chart_inventory.csv](evidence/chart_inventory.csv) | 6종 차트의 제목, 축 레이블, 해석 |
 | [evidence/test_output.txt](evidence/test_output.txt) | `DataAnalyzer` 단위 테스트 실행 결과 |
 | [evidence/notebook_execution.txt](evidence/notebook_execution.txt) | `nbconvert --execute` 노트북 전체 실행 로그(오류 없는 종료 확인, `.log` 동일 내용) |
 | [evidence/numpy_benchmark.txt](evidence/numpy_benchmark.txt) | 벡터화 대비 행 반복문 실측 성능과 SIMD 감지 결과 |
 | [notebooks/analysis_report.ipynb](notebooks/analysis_report.ipynb) | 마크다운 해석과 재현 코드가 포함된 분석 노트북(전체 실행 출력 포함) |
 
-단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드 `handle_missing_values()`와 호환 별칭 `handle_missing()`의 동등성, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, IDX 이미지 파일 읽기와 비정상 파일 거부, 상품 단위 이미지 피처의 행 확장, RFM 세그먼트 산출, 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 12개 테스트 통과.
+단위 테스트는 `DataAnalyzer`의 컬럼 정규화, 그룹별 결측치 대치, 요구 사양 메서드 `handle_missing_values()`와 호환 별칭 `handle_missing()`의 동등성, IQR 이상치 탐지, NumPy 이미지 피처, CSV 이미지 배열 문자열 복구, IDX 이미지 파일 읽기와 비정상 파일 거부, 상품 단위 이미지 피처의 행 확장, RFM 세그먼트 산출, 보너스 3 인터랙티브 HTML 생성(plotly 미설치 시 skip), 노트북 필수 해석 섹션, README 인사이트 구조를 검증한다. 실행 결과는 13개 테스트 통과.
