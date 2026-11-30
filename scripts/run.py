@@ -484,6 +484,18 @@ def build_notebook(summary: dict[str, object], notebook_path: Path) -> None:
             markdown_cell(correlation_markdown),
             markdown_cell(plot_markdown),
             markdown_cell(rfm_markdown),
+            markdown_cell(
+                "## 보너스 3: Plotly 인터랙티브 RFM 시각화\n"
+                "\n"
+                "고객 수가 많아 Monetary 축을 로그 스케일로 두고, 세그먼트별 색상과 hover(customer_id, frequency, rfm_score)로 "
+                "고객 단위 탐색을 지원한다. plotly는 이 보너스 과제에서만 허용된 의존성이며 `plot_rfm_interactive()` 안에서만 import한다. "
+                "노트북 용량을 줄이기 위해 차트는 인라인 대신 HTML 파일로만 저장하며, 결과 HTML은 `evidence/rfm_interactive.html`이다."
+            ),
+            code_cell(
+                "html_path = PROJECT_ROOT / 'evidence' / 'rfm_interactive.html'\n"
+                "fig = analyzer.plot_rfm_interactive(rfm, save_path=html_path)\n"
+                "print(f'saved: {html_path.name} ({html_path.stat().st_size:,} bytes, {len(fig.data)} segment traces)')\n"
+            ),
             markdown_cell(business_markdown),
         ],
         "metadata": {
@@ -636,6 +648,10 @@ def main() -> None:
     rfm = analyzer.calculate_rfm(amount_col="amount")
 
     plot_paths = build_plots(df, rfm, corr, evidence_dir)
+    try:
+        analyzer.plot_rfm_interactive(rfm, save_path=evidence_dir / "rfm_interactive.html")
+    except ImportError:
+        print("plotly is not installed; skipping evidence/rfm_interactive.html (bonus 3 only).", file=sys.stderr)
     summary = summarize_results(
         df=df,
         missing_before=missing_before,

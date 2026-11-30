@@ -288,6 +288,39 @@ class DataAnalyzer:
         self.rfm = rfm[ordered].sort_values(["rfm_score", "monetary"], ascending=False)
         return self.rfm.copy()
 
+    def plot_rfm_interactive(
+        self,
+        rfm_df: pd.DataFrame | None = None,
+        save_path: str | Path | None = None,
+    ):
+        """Build an interactive Recency-Monetary scatter by segment and optionally save it as HTML."""
+        import plotly.express as px  # bonus-only dependency; imported lazily to keep the core pipeline plotly-free
+
+        source = rfm_df if rfm_df is not None else self.rfm
+        if source is None:
+            raise ValueError("RFM result is required; call calculate_rfm() or pass rfm_df")
+        data = source.reset_index().rename(columns={source.index.name or "index": "customer_id"})
+        fig = px.scatter(
+            data,
+            x="recency",
+            y="monetary",
+            color="segment",
+            log_y=True,
+            opacity=0.6,
+            hover_data={"customer_id": True, "frequency": True, "rfm_score": True},
+            labels={
+                "recency": "Recency (days since last purchase)",
+                "monetary": "Monetary (total spend, log scale)",
+                "segment": "RFM segment",
+            },
+            title="Interactive RFM Customer Segments: Recency vs Monetary",
+        )
+        if save_path is not None:
+            path = Path(save_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fig.write_html(path, include_plotlyjs="cdn")
+        return fig
+
     def summarize_numeric(self, columns: Iterable[str] | None = None) -> pd.DataFrame:
         """Return core statistics for numeric variables."""
         df = self._require_df()

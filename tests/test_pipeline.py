@@ -237,3 +237,19 @@ def test_calculate_rfm_assigns_actionable_segments(tmp_path):
     assert set(rfm["segment"]).issubset(
         {"VIP", "Loyal", "New", "Churned", "At Risk", "Big Spenders", "Regular"}
     )
+
+
+def test_plot_rfm_interactive_saves_html(tmp_path):
+    pytest.importorskip("plotly")
+    analyzer = DataAnalyzer(write_sample_csv(tmp_path))
+    analyzer.load_data()
+    rfm = analyzer.calculate_rfm(reference_date=pd.Timestamp("2024-01-12"))
+    out_path = tmp_path / "out" / "rfm_interactive.html"
+
+    fig = analyzer.plot_rfm_interactive(rfm, save_path=out_path)
+
+    html = out_path.read_text(encoding="utf-8")
+    assert "plotly" in html
+    assert "Interactive RFM Customer Segments" in html
+    assert fig.layout.yaxis.type == "log"
+    assert {trace.name for trace in fig.data} == set(rfm["segment"])
