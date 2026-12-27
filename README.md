@@ -1,244 +1,349 @@
 # 행렬 변환과 경사하강법으로 이해하는 딥러닝의 핵심 원리
 
-선형대수, 미적분, 최적화, 확률을 NumPy 구현과 Matplotlib/Seaborn 시각화로 연결한 실습 프로젝트이다. 신경망의 선형층을 행렬 변환으로 해석하고, 손실을 줄이는 과정은 경사하강법 경로로 확인하며, MSE와 Cross-Entropy가 각각 어떤 확률 모델의 최대우도추정과 같은지 수식으로 정리했다.
+선형대수, 미적분, 역전파, 최적화, 확률·통계를 **순수 NumPy 구현**과 **Matplotlib 시각화(Seaborn 스타일 테마 적용)**로 연결한 AI 수학 실습 리포트입니다. 신경망의 선형층을 행렬 변환으로 해석하고, 연쇄 법칙으로 2층 신경망 역전파를 손계산·검증하며, 손실을 줄이는 경사하강법 경로와 MSE·Cross-Entropy의 최대우도추정(MLE) 연결을 수식과 코드로 정리했습니다.
 
-## 실행 방법
+> **인터랙티브 프레젠테이션으로 한눈에 보기**  
+> - [**HTML Preview로 바로 보기 (14장 슬라이드 + 실시간 체험 랩)**](https://htmlpreview.github.io/?https://github.com/TraceofLight/ai-assignment/blob/a2-1/docs/a2-1_ai_math_presentation.html)  
+> - [GitHub 원본 HTML 보기 (`docs/a2-1_ai_math_presentation.html`)](https://github.com/TraceofLight/ai-assignment/blob/a2-1/docs/a2-1_ai_math_presentation.html)
+
+---
+
+## 목차
+
+- [과제 목표 한눈에 보기](#과제-목표-한눈에-보기)
+- [개발 환경 및 실행 방법](#개발-환경-및-실행-방법)
+- [파일 구조](#파일-구조)
+- [데이터와 재현성](#데이터와-재현성)
+- [주요 결과 요약](#주요-결과-요약)
+- [시각화 산출물](#시각화-산출물)
+- [수학적 원리 및 구현 해석](#수학적-원리-및-구현-해석)
+- [주요 파라미터 및 옵션 선택 근거](#주요-파라미터-및-옵션-선택-근거)
+- [제약 사항 준수, 품질 관리 및 문제 해결](#제약-사항-준수-품질-관리-및-문제-해결)
+- [최종 검증 기록](#최종-검증-기록)
+
+---
+
+## 과제 목표 한눈에 보기
+
+| 학습 목표 | 핵심 개념 | 구현 모듈 / 노트북 | 주요 산출물 |
+|---|---|---|---|
+| 1. 행렬 곱셈과 행렬식 | 2D 선형 변환(회전·스케일링·전단)과 면적 변화율 $\|\det(A)\|$ | `src/linear_algebra.py` | `rotation/scaling/shear_transform.png` |
+| 2. 고유값·고유벡터 & SVD | Power Iteration 최대 고유쌍 추정, 상위 $k$ 특이값 이미지 압축 | `src/linear_algebra.py` | `svd_compression.png`, `evidence/summary.txt` |
+| 3. 미적분 & 연쇄 법칙 역전파 | 중심차분, Gradient 수직 등고선, 2층 신경망(2→2→1) 손계산·검증 | `src/calculus.py`, `notebooks/backprop_derivation.ipynb` | `gradient_field.png`, `evidence/backprop_numpy_check.txt` |
+| 4. Learning Rate & Momentum | Vanilla GD 수렴·발산, 타원형 협곡에서 Momentum(+보너스 Adam) 비교 | `src/optimizer.py` | `optimization_*.png` (5종) |
+| 5. 손실 함수와 확률적 의미 | 정규 PDF·베르누이 PMF·Softmax, MSE·Cross-Entropy ↔ MLE (+보너스 정보 이론) | `src/probability.py`, `notebooks/probability_loss.ipynb` | `normal_pdfs.png`, `bernoulli_pmfs.png` |
+
+---
+
+## 개발 환경 및 실행 방법
+
+### 개발 환경 및 고정 의존성
+
+- **Python**: `Python 3.12` 기준 (`Dockerfile`: `python:3.12-slim`, 노트북 메타데이터 `3.12` / `numpy==2.4.5` 지원 범위상 최소 `Python 3.11+` 필요)
+- **난수 시드**: `np.random.seed(42)` (`scripts/run.py`) 및 `np.random.default_rng(seed=42)` (`src/linear_algebra.py` `power_iteration`)
+
+| 패키지 | 고정 버전 (`requirements.txt`) | 용도 |
+|---|---|---|
+| `numpy` | `2.4.5` | 모든 수학 연산 및 알고리즘 직접 구현 |
+| `matplotlib` | `3.10.9` | 시각화 및 `outputs/*.png` 저장 |
+| `seaborn` | `0.13.2` | `sns.set_theme(style="whitegrid")` 스타일 테마 |
+| `pytest` | `8.3.4` | 핵심 수학 API 단위 테스트 자동 검증 |
+
+### 로컬 실행 (Windows PowerShell)
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python scripts/run.py
-python -m pytest
+python -m pytest tests/test_linear_algebra.py tests/test_calculus.py tests/test_optimizer.py tests/test_probability.py -q
 ```
 
-선택적으로 Docker에서도 같은 파이프라인을 실행할 수 있다.
+### 로컬 실행 (macOS / Linux)
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/run.py
+python -m pytest -q
+```
+
+### Docker 실행
 
 ```powershell
 docker build -t ai-assignment .
 docker run --rm ai-assignment
 ```
 
-`scripts/run.py`는 난수 시드를 `np.random.seed(42)`로 고정하고, 모든 그림을 `outputs/`에 PNG로 저장하며, 수치 검증 로그를 `evidence/summary.txt`와 `evidence/backprop_numpy_check.txt`에 저장한다.
+`scripts/run.py`는 모든 그림을 `outputs/`에 PNG로 저장하고, 수치 검증 로그를 `evidence/summary.txt`와 `evidence/backprop_numpy_check.txt`에 기록합니다.
+
+---
 
 ## 파일 구조
 
 | 경로 | 역할 |
 |---|---|
-| `src/linear_algebra.py` | 회전, 스케일링, 전단 행렬, 면적비 검증, Power Iteration, SVD 이미지 복원 |
-| `src/calculus.py` | 중심차분 수치 미분, 2변수 함수 gradient 등고선 시각화 |
-| `src/optimizer.py` | `VanillaGD`, `Momentum`, 보너스 `Adam`, 수렴 경로 시각화 |
-| `src/probability.py` | 정규분포 PDF, 베르누이 PMF, 소프트맥스, 정보 이론 보너스 함수 |
-| `notebooks/backprop_derivation.ipynb` | 2층 신경망 순전파/역전파 손계산과 NumPy 검증 |
-| `notebooks/probability_loss.ipynb` | 확률 분포 시각화 코드와 MSE/Cross-Entropy의 MLE 유도 |
-| `scripts/run.py` | 전체 재현 단일 진입점 |
-| `outputs/` | 변환, SVD, gradient, 최적화, 분포 PNG |
-| `evidence/` | 재현 결과 텍스트 로그 |
+| `docs/a2-1_ai_math_presentation.html` | 전체 리포트를 쉽게 설명하는 14장 인터랙티브 HTML 발표 자료 (PNG 12종 내장) |
+| `src/linear_algebra.py` | 회전·스케일링·전단 행렬, Shoelace 면적비 검증, Power Iteration, SVD 이미지 복원 |
+| `src/calculus.py` | 중심차분 수치 미분, 2변수 함수 Gradient 등고선 시각화 |
+| `src/optimizer.py` | `VanillaGD`, `Momentum`, 보너스 `Adam` 옵티마이저, 수렴 경로 시각화 |
+| `src/probability.py` | 정규분포 PDF, 베르누이 PMF, 안정적 Softmax, 보너스 정보 이론(`entropy`, `kl_divergence`, `cross_entropy`) |
+| `notebooks/backprop_derivation.ipynb` | 2층 신경망 순전파/역전파 수식 유도, 손계산, NumPy 4자리 검증 |
+| `notebooks/probability_loss.ipynb` | 확률 분포 시각화 코드, MSE·Cross-Entropy의 MLE 유도, 정보 이론 해설 |
+| `scripts/run.py` | 전체 실험·시각화·로그 생성을 한 번에 재현하는 단일 진입점 |
+| `tests/` | 단위 테스트 4개 파일(`test_linear_algebra.py` 4, `test_calculus.py` 2, `test_optimizer.py` 3, `test_probability.py` 3 — 총 12개) |
+| `outputs/` | 변환·SVD·Gradient·최적화·확률 분포 시각화 PNG 12종 |
+| `evidence/` | 수치 검증 텍스트 로그 2종(`summary.txt`, `backprop_numpy_check.txt`) |
+| `requirements.txt`, `Dockerfile` | 고정 버전 의존성 및 컨테이너 재현 환경 정의 |
+
+---
 
 ## 데이터와 재현성
 
-SVD 압축 실험은 Matplotlib에 번들로 포함된 `grace_hopper.jpg` 예제 이미지를 사용하고, 중앙 `64x64` 영역을 grayscale로 변환한다. 원본 이미지는 Grace Hopper 공식 초상 사진으로, Wikimedia Commons 설명에 따르면 미국 해군 공무 수행 저작물이라 미국 내 퍼블릭 도메인이다: [Grace Hopper.jpg](https://en.wikisource.org/wiki/File:Grace_Hopper.jpg). 별도 데이터 다운로드 명령은 필요 없다.
+- **SVD 예시 이미지**: 별도 논문 인용 이미지가 아니라, Matplotlib 라이브러리에 기본 번들로 포함된 공식 샘플 이미지 `grace_hopper.jpg`를 사용합니다. 원본은 컴퓨터 과학자 그레이스 호퍼(Grace Hopper) 미국 해군 공식 초상 사진으로, 미국 연방 정부 공무 수행 저작물이라 퍼블릭 도메인입니다: [File:Grace_Hopper.jpg](https://en.wikisource.org/wiki/File:Grace_Hopper.jpg).
+- **전처리**: `scripts/run.py`의 `load_grayscale_sample(size=64)`가 표준 휘도 가중치(`0.299R + 0.587G + 0.114B`)로 Grayscale 변환 후 정중앙 `64×64` 픽셀을 잘라 사용하므로 별도 다운로드 없이 완전히 재현됩니다.
+- **Rank 클램핑 처리**: `k=10, 50, 100` 복원을 모두 실행하되, `64×64` 행렬의 최대 rank는 `64`이므로 `k=100` 요청은 내부적으로 `rank_used=64`인 완전 rank 복원으로 처리합니다. 이는 "64×64 이하 Grayscale 이미지"와 "`k=10, 50, 100` 비교" 조건을 동시에 만족시키기 위한 설계입니다.
+- **난수 시드 고정**: 전역 `np.random.seed(42)`와 더불어 `power_iteration()` 내부에서도 `np.random.default_rng(seed=42)`를 고정해 매 실행마다 동일한 수렴 결과를 보장합니다.
 
-`k=10, 50, 100` 복원을 모두 실행하되, `64x64` 행렬의 최대 rank는 64이므로 `k=100` 요청은 내부적으로 `rank_used=64`인 완전 rank 복원으로 처리한다. 이 선택은 “64x64 이하 grayscale 이미지” 조건과 “k=10, 50, 100 비교” 조건을 동시에 만족시키기 위한 것이다.
+---
 
-## 주요 결과
+## 주요 결과 요약
 
-| 항목 | 검증 결과 |
+### 필수 항목 검증 (`evidence/summary.txt` 기준)
+
+| 영역 | 항목 | 검증 결과 | 과제 기준 |
+|---|---|---|---|
+| 선형대수 | 회전 $R(\pi/4)$ | $\det = 1.000000$, 면적비 `1.000000`, 상대오차 `0.00000000` | 오차 1% 이내 |
+| 선형대수 | 스케일링 $S(2, 0.5)$ | $\det = 1.000000$, 면적비 `1.000000`, 상대오차 `0.00000000` | 오차 1% 이내 |
+| 선형대수 | 전단 $\mathrm{Sh}(1.0)$ | $\det = 1.000000$, 면적비 `1.000000`, 상대오차 `0.00000000` | 오차 1% 이내 |
+| 선형대수 | Power Iteration ($A=[[4,1],[1,3]]$) | $\lambda = 4.61803399$ (`np.linalg.eig` 동일, 오차 `0.00000000`, 37회 수렴)<br>고유벡터 `[-0.850651, -0.525731]` (`np.linalg.eig` 동일) | 오차 5% 이내 |
+| 선형대수 | SVD 압축 (`64×64`) | `k=10`: `0.99766132` (`rank=10`), `k=50`: `0.99999963` (`rank=50`), `k=100`: `1.00000000` (`rank_used=64`) | 1 Figure 비교 |
+| 미적분 | 중심차분 ($f(x)=x^2, x=3$) | `6.0000000000` (해석값 `6`, 절대오차 `0.0000000000`) | 오차 `1e-4` 이내 |
+| 역전파 | 2층 신경망 손계산 vs NumPy | 순전파 중간값 및 역전파 기울기 6종 전 항목 소수점 4자리 일치 | 4자리 일치 |
+| 최적화 | Vanilla GD (`lr=0.1`, 시작 `[5,5]`, 100회) | 최종 `[1.0185e-09, 1.0185e-09]`, 원점 반경 `0.0000000014` | 반경 `0.1` 이내 |
+| 최적화 | 발산 확인 (`lr=1.1`, 시작 `[1,1]`, 20회) | 시작 반경 `1.4142135624` → 최종 반경 `54.2175537620` | `lr ≥ 0.5` 발산 |
+| 최적화 | 원형 Momentum (`lr=0.1, β=0.9`, 100회) | 최종 좌표 `[-0.01425706, -0.01425706]` | 경로 겹쳐 비교 |
+| 최적화 | 타원 함수 ($x^2+10y^2$, `lr=0.01`, 100회) | Vanilla `0.4396986651` vs Momentum `0.0024795600` (약 177배 감소) | Momentum 이점 확인 |
+| 확률·통계 | Softmax (`[1, 2, 3]`) | `[0.0900305732, 0.2447284711, 0.6652409558]`, 합 `1.0000000000`, 오차 `0.000000000000` | 합 오차 `1e-6` 이내 |
+
+### 보너스 구현 검증
+
+| 보너스 항목 | 설정 | 검증 결과 (`evidence/summary.txt`) | 핵심 확인 사항 |
+|---|---|---|---|
+| **Adam 옵티마이저** | $x^2+10y^2$, `lr=0.12`, `beta1=0.9`, `beta2=0.999`, `eps=1e-8`, 100회 | 최종 목적 함수 값 `0.0160775851` | 1·2차 모멘트 + 편향 보정으로 Vanilla(`0.4397`) 대비 약 27배 감소 |
+| **정보 이론 3종** | $P=[0.25, 0.75]$, $Q=[0.40, 0.60]$ (자연로그 $\ln$, 단위 `nat`, `eps=1e-12`) | $H(P) = 0.5623351446$<br>$D_{\mathrm{KL}}(P\|Q) = 0.0498567562$<br>$H(P, Q) = 0.6121919008$ | $H(P) + D_{\mathrm{KL}}(P\|Q) = H(P, Q)$ 정확히 성립 (오차 `0`) |
+
+---
+
+## 시각화 산출물
+
+### 1. 선형대수: 행렬 변환 3종
+
+| 회전 $R(\pi/4)$ | 스케일링 $S(2, 0.5)$ | 전단 $\mathrm{Sh}(1.0)$ |
+|---|---|---|
+| ![회전 변환](outputs/rotation_transform.png) | ![스케일링 변환](outputs/scaling_transform.png) | ![전단 변환](outputs/shear_transform.png) |
+
+### 2. 선형대수(SVD 압축) & 미적분(Gradient 등고선)
+
+![SVD 이미지 압축 비교](outputs/svd_compression.png)
+
+| Gradient 등고선 ($f(x, y) = x^2 + y^2$) |
+|---|
+| ![Gradient 등고선](outputs/gradient_field.png) |
+
+### 3. 최적화: 경사하강법 수렴·발산·Momentum·보너스 Adam
+
+| Vanilla GD 수렴 (`lr=0.1`) | 학습률 발산 (`lr=1.1`) |
 |---|---|
-| 회전 `R(pi/4)` | `det=1.000000`, 면적비 `1.000000`, 상대오차 `0.00000000` |
-| 스케일링 `S(2, 0.5)` | `det=1.000000`, 면적비 `1.000000`, 상대오차 `0.00000000` |
-| 전단 `Sh(1.0)` | `det=1.000000`, 면적비 `1.000000`, 상대오차 `0.00000000` |
-| Power Iteration | `lambda=4.61803399`, `np.linalg.eig=4.61803399`, 상대오차 `0.00000000`, 37회 수렴 |
-| 중심차분 | `f(x)=x^2`, `x=3`에서 `6.0000000000`, 해석값 6과 오차 `0.0000000000` |
-| Vanilla GD | `lr=0.1`, 100회 후 반경 `0.0000000014` |
-| 발산 예시 | `lr=1.1`, 시작 반경 `1.4142135624`, 20회 후 반경 `54.2175537620` |
-| 타원 함수 Momentum | `x^2+10y^2`, 100회 후 Vanilla 값 `0.4396986651`, Momentum 값 `0.0024795600` |
-| Softmax | `[0.0900305732, 0.2447284711, 0.6652409558]`, 합 `1.0000000000`, 오차 `0.000000000000` |
+| ![Vanilla GD 수렴](outputs/optimization_vanilla_quadratic.png) | ![발산 경로](outputs/optimization_divergence_lr1_10.png) |
 
-시각화 산출물:
+| 원형 함수: Vanilla vs Momentum | 타원 함수: Vanilla vs Momentum |
+|---|---|
+| ![원형 Momentum 비교](outputs/optimization_momentum_compare.png) | ![타원 Momentum 비교](outputs/optimization_elliptic_compare.png) |
 
-- 행렬 변환: ![회전](outputs/rotation_transform.png) ![스케일링](outputs/scaling_transform.png) ![전단](outputs/shear_transform.png)
-- SVD 복원: ![SVD](outputs/svd_compression.png)
-- Gradient 등고선: ![Gradient](outputs/gradient_field.png)
-- 최적화 경로: ![Vanilla GD](outputs/optimization_vanilla_quadratic.png) ![발산](outputs/optimization_divergence_lr1_10.png) ![Momentum 비교](outputs/optimization_momentum_compare.png) ![타원 함수 비교](outputs/optimization_elliptic_compare.png)
-- 확률 분포: ![정규분포](outputs/normal_pdfs.png) ![베르누이](outputs/bernoulli_pmfs.png)
+| 보너스: Vanilla GD vs Momentum vs Adam ($x^2 + 10y^2$) |
+|---|
+| ![보너스 Adam 비교](outputs/optimization_adam_bonus.png) |
 
-## 선형대수 구현과 해석
+### 4. 확률 분포: 정규분포 PDF & 베르누이 PMF
 
-행렬 변환은 점을 행벡터로 저장하고 `points @ A.T`로 적용했다. 수학적으로는 각 점 `p`에 대해 `p' = A p`를 계산하는 것과 같다.
+| 정규분포 PDF: $N(0, 1^2)$ vs $N(2, 0.5^2)$ | 베르누이 PMF: $\mathrm{Bernoulli}(0.3)$ vs $\mathrm{Bernoulli}(0.7)$ |
+|---|---|
+| ![정규분포 PDF](outputs/normal_pdfs.png) | ![베르누이 PMF](outputs/bernoulli_pmfs.png) |
 
-회전 행렬은
+---
 
-```text
-R(theta) = [[cos(theta), -sin(theta)],
-            [sin(theta),  cos(theta)]]
-```
+## 수학적 원리 및 구현 해석
 
-이고 `det(R)=1`이므로 면적이 보존된다. 스케일링 행렬 `S(2, 0.5)`는 x축을 2배, y축을 0.5배로 바꾸어 단위 원을 타원으로 만들지만 `det(S)=2*0.5=1`이라 면적은 유지된다. 전단 행렬 `Sh(k)=[[1,k],[0,1]]`은 원을 기울어진 형태로 바꾸지만 `det(Sh)=1`이므로 역시 면적은 유지된다.
+### 1. 선형대수 (`src/linear_algebra.py`)
 
-면적 검증은 단위 원을 720개 점의 다각형으로 근사하고 shoelace 공식 `area = 1/2 * |sum(x_i y_{i+1} - y_i x_{i+1})|`를 사용했다. 선형 변환 후 면적비가 `|det(A)|`와 같아야 하며, 세 변환 모두 상대오차가 1% 이내가 아니라 수치상 0에 가깝게 확인되었다.
+2D 점들을 행벡터 배열 `(n, 2)`로 저장하고 `points @ A.T`로 적용해 각 열벡터 점 $p$에 대한 $p' = Ap$를 계산합니다.
 
-Power Iteration은 `v_{t+1} = A v_t / ||A v_t||`를 반복하고 Rayleigh quotient `lambda = v^T A v / v^T v`로 고유값을 추정한다. 고유값 계산 자체에는 `np.linalg.eig`를 쓰지 않았고, 검증 단계에서만 `A=[[4,1],[1,3]]`의 최대 고유값과 비교했다.
+$$
+R(\theta) = \begin{bmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{bmatrix}, \quad
+S(2, 0.5) = \begin{bmatrix} 2 & 0 \\ 0 & 0.5 \end{bmatrix}, \quad
+\mathrm{Sh}(k) = \begin{bmatrix} 1 & k \\ 0 & 1 \end{bmatrix}
+$$
 
-SVD 복원은 `A = U Sigma V^T`에서 상위 `k`개의 특이값만 남기는 방식이다. 보존 에너지는 `sum(s[:k]^2) / sum(s^2)`로 계산했다. 결과는 `k=10`에서 `0.99766132`, `k=50`에서 `0.99999963`, `k=100` 요청에서 `rank_used=64`, `1.00000000`이었다.
+- **행렬식과 면적비**: 세 변환 모두 $\det(A) = 1$이므로 도형의 모양은 바뀌어도 넓이는 보존됩니다. 단위 원을 720개 점의 다각형으로 근사하고 Shoelace 공식으로 면적비를 실측해 $|\det(A)|$와 비교했습니다.
 
-## 미적분 구현과 해석
+$$
+\mathrm{Area} = \frac{1}{2} \left| \sum_{i=1}^{n} (x_i y_{i+1} - y_i x_{i+1}) \right|
+$$
 
-중심차분은 다음 공식을 사용했다.
+- **Power Iteration**: 고유값 계산 자체에 `np.linalg.eig`를 쓰지 않고, 반복 정규화와 Rayleigh quotient로 최대 고유쌍을 추정합니다. 검증 시에는 고유벡터 부호 불변성($v \equiv -v$)을 반영해 내적 부호를 맞춰 비교합니다.
 
-```text
-f'(x) ~= (f(x+h) - f(x-h)) / (2h)
-```
+$$
+v_{t+1} = \frac{A v_t}{\|A v_t\|_2}, \qquad \lambda = \frac{v^\top A v}{v^\top v}
+$$
 
-`h=1e-5`로 `f(x)=x^2`, `x=3`을 계산하면 `6.0000000000`이 나온다. 해석적 미분 `2x=6`과의 절대오차는 `1e-4` 기준을 만족한다.
+- **SVD 압축**: $A = U \Sigma V^\top$에서 상위 $k$개 특이값만 남긴 저랭크 근사 $A_k = U_{:,:k} \Sigma_{:k,:k} V^\top_{:k,:}$를 복원하고, 보존 에너지 비율 $\frac{\sum_{i=1}^{k} \sigma_i^2}{\sum_{i=1}^{r} \sigma_i^2}$로 정보 유지율을 측정합니다.
 
-2변수 함수 `f(x,y)=x^2+y^2`의 gradient는 `[2x, 2y]`이다. 등고선은 `x^2+y^2 = c`인 원이고, gradient는 원점에서 해당 점으로 향하는 반지름 방향이다. 원의 접선 방향과 반지름 방향은 수직이므로, 등고선 위의 gradient 화살표가 등고선에 수직으로 나타난다.
+### 2. 미적분 (`src/calculus.py`)
 
-## 역전파 손계산
+좌우 대칭으로 오차를 상쇄하는 중심차분 공식을 사용했습니다($h = 10^{-5}$).
 
-고정 예제는 `x=[1,0]`, `W1=[[0.1,0.2],[0.3,0.4]]`, `b1=[0,0]`, `W2=[0.5,0.6]`, `b2=0`, `y_true=1`이다.
+$$
+f'(x) \approx \frac{f(x + h) - f(x - h)}{2h}
+$$
 
-순전파:
+2변수 함수 $f(x, y) = x^2 + y^2$의 등고선은 반지름이 $\sqrt{c}$인 동심원이고, 기울기 $\nabla f(x, y) = [2x, 2y]^\top$는 원점에서 바깥으로 향하는 반지름 방향이므로 모든 점에서 등고선의 접선과 수직(90°)을 이룹니다.
 
-```text
-x:      (2,)   = [1, 0]
-W1:     (2,2)  = [[0.1, 0.2], [0.3, 0.4]]
-z1:     (2,)   = W1 @ x + b1 = [0.1000, 0.3000]
-a1:     (2,)   = sigmoid(z1) = [0.5250, 0.5744]
-W2:     (2,)   = [0.5, 0.6]
-z2:     scalar = W2 @ a1 + b2 = 0.6072
-y_pred: scalar = sigmoid(z2) = 0.6473
-L:      scalar = -log(y_pred) = 0.4350
-```
+### 3. 역전파 손계산 및 NumPy 검증 (`notebooks/backprop_derivation.ipynb`)
 
-역전파:
+고정 예제: $x = [1, 0]$, $W_1 = \begin{bmatrix} 0.1 & 0.2 \\ 0.3 & 0.4 \end{bmatrix}$, $b_1 = [0, 0]$, $W_2 = [0.5, 0.6]$, $b_2 = 0$, $y_{\text{true}} = 1$, 활성화 함수 $\sigma(z) = \frac{1}{1 + e^{-z}}$, 손실 함수 BCE $L = -\big(y\ln\hat{y} + (1-y)\ln(1-\hat{y})\big)$.
 
-```text
-dL/dy_pred = -y/y_pred + (1-y)/(1-y_pred)
-            = -1/0.6473 = -1.5449
+- **순전파**: $z_1 = W_1 x + b_1$, $a_1 = \sigma(z_1)$, $z_2 = W_2 \cdot a_1 + b_2$, $\hat{y} = \sigma(z_2)$
+- **역전파 연쇄 법칙**:
 
-dL/dz2 = dL/dy_pred * y_pred(1-y_pred)
-       = y_pred - y_true = -0.3527
+$$
+\frac{\partial L}{\partial \hat{y}} = -\frac{y}{\hat{y}} + \frac{1-y}{1-\hat{y}}, \qquad
+\frac{\partial L}{\partial z_2} = \frac{\partial L}{\partial \hat{y}} \cdot \hat{y}(1-\hat{y}) = \hat{y} - y_{\text{true}}
+$$
 
-dL/dW2 = dL/dz2 * a1
-       = [-0.1852, -0.2026]          shape (2,)
+$$
+\frac{\partial L}{\partial W_2} = \frac{\partial L}{\partial z_2}\, a_1, \qquad
+\frac{\partial L}{\partial a_1} = \frac{\partial L}{\partial z_2}\, W_2, \qquad
+\frac{\partial L}{\partial z_1} = \frac{\partial L}{\partial a_1} \odot a_1 \odot (1 - a_1), \qquad
+\frac{\partial L}{\partial W_1} = \mathrm{outer}\!\left(\frac{\partial L}{\partial z_1}, x\right)
+$$
 
-dL/da1 = dL/dz2 * W2
-       = [-0.1764, -0.2116]          shape (2,)
+| 단계 | Shape | 손계산 (4자리) | NumPy 검증 (`evidence/backprop_numpy_check.txt`) |
+|---|---|---|---|
+| `z1` | `(2,)` | `[0.1000, 0.3000]` | `[0.1, 0.3]` |
+| `a1` | `(2,)` | `[0.5250, 0.5744]` | `[0.5249791875, 0.5744425168]` |
+| `z2` | `scalar` | `0.6072` | `0.6071551038` |
+| `y_pred` ($\hat{y}$) | `scalar` | `0.6473` | `0.6472915700` |
+| `loss` ($L$) | `scalar` | `0.4350`\* | `0.4349584369` |
+| `dL/dy_pred` | `scalar` | `-1.5449` | `-1.5448988468` |
+| `dL/dz2` (체크포인트) | `scalar` | `-0.3527` | `-0.3527084300` |
+| `dL/dW2` | `(2,)` | `[-0.1852, -0.2026]` | `[-0.1851645850, -0.2026107182]` |
+| `dL/da1` | `(2,)` | `[-0.1764, -0.2116]` | `[-0.1763542150, -0.2116250580]` |
+| `dL/dz1` (체크포인트) | `(2,)` | `[-0.0440, -0.0517]` | `[-0.0439785158, -0.0517335044]` |
+| `dL/dW1` | `(2, 2)` | `[[-0.0440, 0.0000], [-0.0517, 0.0000]]` | `[[-0.0439785158, 0.0], [-0.0517335044, 0.0]]` |
 
-dL/dz1 = dL/da1 * a1 * (1-a1)
-       = [-0.0440, -0.0517]          shape (2,)
+> \* **반올림 참고**: 정밀값 `y_pred = 0.6472915700`을 대입한 `L = 0.4349584369`의 소수점 4자리 반올림은 `0.4350`입니다. `notebooks/backprop_derivation.ipynb`의 손계산 Markdown 셀에서는 중간 반올림값 `0.6473`을 대입해 `-log(0.6473) = 0.4349`로 표기했습니다.
 
-dL/dW1 = outer(dL/dz1, x)
-       = [[-0.0440, 0.0000],
-          [-0.0517, 0.0000]]         shape (2,2)
-```
+### 4. 최적화 (`src/optimizer.py`)
 
-`notebooks/backprop_derivation.ipynb`와 `evidence/backprop_numpy_check.txt`의 NumPy 계산은 위 손계산과 소수점 4자리까지 일치한다.
+- **Vanilla GD**: $\theta_{t+1} = \theta_t - \eta \nabla f(\theta_t)$. $f(x, y) = x^2 + y^2$에서는 $\theta_{t+1} = (1 - 2\eta)\theta_t$이므로 $\eta = 0.1$이면 매 스텝 `0.8`배로 수축해 빠르게 수렴하지만, $\eta = 1.1$에서는 $|1 - 2\eta| = 1.2 > 1$이 되어 부호가 반전되며 발산합니다.
+- **Heavy-ball Momentum**:
 
-## 최적화 구현과 해석
+$$
+v_t = \beta v_{t-1} + \nabla f(\theta_t), \qquad \theta_{t+1} = \theta_t - \eta v_t
+$$
 
-Vanilla GD는 `theta <- theta - lr * grad(theta)`를 사용한다. `f(x,y)=x^2+y^2`에서 gradient는 `[2x,2y]`이므로 각 좌표 업데이트는 `theta_{t+1} = (1 - 2lr) theta_t`이다. `lr=0.1`이면 수축 계수는 `0.8`이라 100회 후 원점 반경 `0.1` 이내에 도달한다.
+- **보너스 Adam** (`beta1=0.9`, `beta2=0.999`, `eps=1e-8`, `scripts/run.py`에서 `lr=0.12`):
 
-발산 그래프는 `lr=1.1`로 만들었다. 이 값은 `0.5` 이상이며, 이 함수에서는 `|1-2lr| > 1`이 되어 좌표 크기가 반복마다 커진다. 로그에서도 반경이 `1.4142`에서 `54.2176`으로 증가했다.
+$$
+m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t, \qquad
+v_t = \beta_2 v_{t-1} + (1 - \beta_2) g_t^2
+$$
 
-Momentum은 heavy-ball 형태로 구현했다.
+$$
+\hat{m}_t = \frac{m_t}{1 - \beta_1^t}, \qquad
+\hat{v}_t = \frac{v_t}{1 - \beta_2^t}, \qquad
+\theta_{t+1} = \theta_t - \eta \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \varepsilon}
+$$
 
-```text
-v_t = beta * v_{t-1} + grad(theta_t)
-theta_{t+1} = theta_t - lr * v_t
-```
+- **타원형 함수($x^2 + 10y^2$) 비교 해석**: `lr=0.01`, 100회 기준 Momentum(`0.002480`)은 y축 진동을 상쇄하고 x축으로 가속해 Vanilla GD(`0.439699`)보다 약 177배 낮은 손실에 도달합니다. Adam은 2차 모멘트로 축별 기울기를 정규화하는 특성상 별도 `lr=0.12`로 실행해 `0.016078`(Vanilla 대비 약 27배 낮은 손실)을 기록했습니다.
 
-`beta=0.9`는 이전 gradient 방향을 강하게 보존하므로 완만한 방향으로는 가속하고, 급격한 방향의 반복 진동은 완화한다. 원형 함수에서는 Vanilla GD와 Momentum의 경로 차이를 한 Figure에 겹쳤고, 타원형 함수 `x^2+10y^2`에서는 `lr=0.01`로 비교했다. 100회 후 목적 함수 값은 Vanilla `0.4396986651`, Momentum `0.0024795600`으로 Momentum이 더 빠르게 낮은 손실에 도달했다.
+### 5. 확률 분포, 손실 함수 MLE 유도 및 정보 이론 (`src/probability.py`, `notebooks/probability_loss.ipynb`)
 
-보너스로 Adam도 구현했다. Adam은 1차 모멘트와 2차 모멘트를 모두 사용하며, 타원형 함수에서 100회 후 목적 함수 값 `0.0160775851`을 기록했다.
+- **수치 안정적 Softmax** (최댓값 시프트로 `exp` overflow 방지):
 
-## 확률과 손실 함수
+$$
+\mathrm{softmax}(z_i) = \frac{\exp(z_i - \max_k z_k)}{\sum_j \exp(z_j - \max_k z_k)}
+$$
 
-정규분포 시각화는 `N(0,1)`과 `N(2,0.5)`의 PDF를 같은 Figure에 그렸다. 베르누이 시각화는 `B(0.3)`과 `B(0.7)`의 `P(X=0), P(X=1)` 막대를 같은 Figure에 비교했다.
+- **MSE 최소화 = 정규분포 MLE**: 회귀 오차 $\varepsilon_i = y_i - f(x_i; \theta) \sim \mathcal{N}(0, \sigma^2)$ 가정 시 조건부 우도의 자연로그는 다음과 같습니다.
 
-소프트맥스는 overflow를 피하기 위해 `logits - max(logits)`를 먼저 적용한다.
+$$
+\ln L(\theta) = \sum_{i=1}^{n} \left[ -\ln\sqrt{2\pi\sigma^2} - \frac{(y_i - f(x_i; \theta))^2}{2\sigma^2} \right]
+$$
 
-```text
-softmax(z_i) = exp(z_i - max(z)) / sum_j exp(z_j - max(z))
-```
+$\sigma$가 고정일 때 상수항을 제거하고 $n$으로 나누면 $\arg\max_\theta \ln L(\theta) = \arg\min_\theta \frac{1}{n}\sum_{i=1}^{n}(y_i - f(x_i;\theta))^2 = \arg\min_\theta \mathrm{MSE}$입니다.
 
-`[1,2,3]`에 대한 출력은 `[0.0900305732, 0.2447284711, 0.6652409558]`이고 합은 `1.0000000000`이라 `1e-6` 기준을 만족한다.
+- **Cross-Entropy 최소화 = 베르누이/카테고리 MLE**:
 
-MSE와 정규분포 MLE:
+$$
+-\ln L_{\text{Bernoulli}}(\theta) = -\sum_{i=1}^{n} \Big[ y_i \ln p_i + (1 - y_i) \ln(1 - p_i) \Big] \quad (\text{Binary Cross-Entropy의 합})
+$$
 
-```text
-y_i = f(x_i; theta) + epsilon_i,  epsilon_i ~ N(0, sigma^2)
+$$
+-\ln L_{\text{Categorical}}(\theta) = -\sum_{i=1}^{n} \sum_{k} y_{ik} \ln p_{ik} \quad (\text{Categorical Cross-Entropy의 합})
+$$
 
-p(y_i | x_i, theta)
-= 1 / sqrt(2 pi sigma^2) * exp(-(y_i - f(x_i; theta))^2 / (2 sigma^2))
+- **보너스 정보 이론** (`src/probability.py`, 자연로그 $\ln$ 기준 단위 `nat`, `eps=1e-12`):
 
-log L(theta)
-= sum_i [-log sqrt(2 pi sigma^2)
-         - (y_i - f(x_i; theta))^2 / (2 sigma^2)]
+$$
+H(P) = -\sum_i p_i \ln p_i, \qquad
+D_{\mathrm{KL}}(P \| Q) = \sum_i p_i \ln \frac{p_i}{q_i}, \qquad
+H(P, Q) = -\sum_i p_i \ln q_i = H(P) + D_{\mathrm{KL}}(P \| Q)
+$$
 
-argmax_theta log L(theta)
-= argmin_theta sum_i (y_i - f(x_i; theta))^2
-= argmin_theta MSE
-```
+참 분포 $P$가 고정되어 있으면 $H(P)$는 상수이므로, Cross-Entropy 최소화는 곧 KL-Divergence 최소화와 동치입니다.
 
-Cross-Entropy와 베르누이 MLE:
+---
 
-```text
-p(y_i | x_i, theta) = p_i^y_i * (1-p_i)^(1-y_i)
+## 주요 파라미터 및 옵션 선택 근거
 
--log L(theta)
-= -sum_i [y_i log p_i + (1-y_i) log(1-p_i)]
-= Binary Cross-Entropy의 합
-```
+- `python scripts/run.py`: 데이터 준비, 계산, 시각화, evidence 로그 저장을 한 번에 재현하는 단일 진입점
+- `Power Iteration tol=1e-10`: 요구 기준(5% 이내)보다 엄격한 수렴 허용 오차로 대칭 행렬의 정밀 일치 확인
+- `unit_circle num_points=720`: 다각형 Shoelace 면적 근사 오차를 최소화하기 위한 샘플 수
+- `central_difference h=1e-5`: 절단 오차(truncation error)와 부동소수점 상쇄 오차(cancellation) 사이의 균형점
+- `Vanilla GD lr=0.1`: $x^2 + y^2$에서 안정 수축 계수 `0.8`로 원점 수렴을 관찰하는 기준값
+- `divergence lr=1.1`: `lr ≥ 0.5` 범위에서 $|1 - 2\eta| > 1$ 발산 궤적을 명확히 보여주는 설정
+- `elliptic lr=0.01`: $x^2 + 10y^2$의 큰 y축 곡률(기울기 `20y`)에서 Vanilla GD 안정성을 유지하며 Momentum 누적 효과를 비교하는 값
+- `Adam lr=0.12` (보너스): Adam은 2차 모멘트 $\sqrt{\hat{v}_t}$로 기울기를 정규화해 스텝 크기가 대략 $\pm \eta$ 수준이 되므로, `(5, 5)`에서 100회 내 원점 부근에 도달하도록 `src/optimizer.py` 기본값(`0.05`)보다 큰 `0.12`를 적용
 
-Cross-Entropy와 카테고리 MLE:
+---
 
-```text
-p(y_i | x_i, theta) = product_k p_ik^y_ik
+## 제약 사항 준수, 품질 관리 및 문제 해결
 
--log L(theta)
-= -sum_i sum_k y_ik log p_ik
-= Categorical Cross-Entropy의 합
-```
+### 제약 사항 및 품질 통제
 
-따라서 MSE는 정규분포 오차 모델의 음의 로그우도이고, Cross-Entropy는 베르누이/카테고리 분류 모델의 음의 로그우도이다.
+- **허용 라이브러리 준수**: PyTorch, TensorFlow, JAX, scikit-learn을 전혀 사용하지 않고 순수 NumPy와 Matplotlib/Seaborn만 사용했습니다.
+- **검증 함수 격리**: `np.linalg.eig`는 오직 `scripts/run.py`의 Power Iteration 비교 검증에만 사용하며 `power_iteration()` 내부에는 포함하지 않았습니다.
+- **수치 안정성**: `softmax` 최댓값 시프트, 중심차분 `h=1e-5` 고정, `src/probability.py`의 정보 이론 함수(`entropy`, `kl_divergence`, `cross_entropy`) 로그 계산 시 `eps=1e-12`를 적용했습니다.
+- **산출물 및 테스트 범위**: `outputs/`(12개 PNG), `evidence/`(2개 텍스트 로그), `docs/a2-1_ai_math_presentation.html`을 저장소에 포함했습니다. `tests/`의 12개 단위 테스트는 필수 모듈 핵심 API를 검증하며(보너스 함수인 `Adam`·정보 이론 3종은 `scripts/run.py` 실행 결과와 `evidence/summary.txt`로 검증), 재현 가능한 Docker 환경까지 제공합니다.
 
-## 명령과 옵션 선택 근거
+### 문제 해결 절차
 
-- `python scripts/run.py`: 데이터 준비, 계산, 시각화, evidence 저장을 한 번에 재현하기 위한 단일 진입점이다.
-- `python -m pytest`: 핵심 수학 API의 정확도를 자동 검증한다.
-- `Power Iteration tol=1e-10`: 요구 기준은 5% 이내지만, 작은 대칭 행렬 검증에서는 더 엄격한 수렴 기준을 사용했다.
-- `unit_circle num_points=720`: 면적비 검증에서 다각형 근사 오차를 충분히 낮추기 위한 점 개수이다.
-- `central_difference h=1e-5`: truncation error와 floating-point cancellation 사이의 균형을 잡는 값이다.
-- `Vanilla GD lr=0.1`: `x^2+y^2`에서 안정적으로 수렴하는 기본 실험값이다.
-- `divergence lr=1.1`: `0.5` 이상 학습률 중 실제 발산이 관찰되는 값을 선택했다.
-- `elliptic lr=0.01`: `x^2+10y^2`의 y축 곡률이 크므로 안정성을 확보하면서 Momentum의 누적 효과를 관찰하기 위한 값이다.
+- `ModuleNotFoundError: No module named 'src...'`: 저장소 루트 디렉토리에서 `python scripts/run.py` 또는 `python -m pytest`를 실행합니다.
+- Matplotlib GUI 창 오류: `scripts/run.py`는 `Agg` 백엔드를 강제하므로 헤드리스 환경에서도 PNG가 정상 생성됩니다.
+- `grace_hopper.jpg` 샘플 누락: `pip install -r requirements.txt`로 Matplotlib를 재설치합니다(스크립트에 합성 패턴 폴백이 있으나 정상 재현은 번들 샘플 기준).
+- Power Iteration 벡터 부호가 반대인 경우: $v$와 $-v$는 동일한 1차원 고유공간을 의미하므로 고유값과 방향 일치 여부(내적 절댓값 1)로 판단합니다.
 
-## 위협 모델과 품질 통제
+---
 
-- 자동 미분 라이브러리 위협: PyTorch, TensorFlow, JAX, scikit-learn 최적화/PCA를 사용하지 않았다. 모든 핵심 계산은 NumPy로 직접 구현했다.
-- 검증용 고유값 계산 오용 위협: `np.linalg.eig`는 `scripts/run.py`의 Power Iteration 검증 코드에서만 사용한다. `power_iteration()` 내부에는 포함하지 않았다.
-- 수치 불안정성 위협: softmax는 최댓값을 빼고 지수 함수를 적용하며, 중심차분은 `h=1e-5`로 고정했다. Cross-Entropy/정보 이론 함수는 로그 계산에 작은 `eps`를 둔다.
-- 재현성 위협: 난수 시드, 고정 버전 의존성, 단일 실행 스크립트, Dockerfile을 제공한다.
-- 산출물 누락 위협: `outputs/`와 `evidence/`를 `.gitignore`에서 제외하지 않았다. 재실행 후 생성 파일을 바로 확인할 수 있다.
-- 해석 오류 위협: eigenvector는 부호가 바뀌어도 같은 방향을 의미하므로 비교 시 내적 부호를 맞춘다. SVD의 `k=100`은 64x64 행렬의 최대 rank 제한 때문에 `rank_used=64`로 기록한다.
-
-## 문제 해결 절차
-
-- `ModuleNotFoundError: No module named 'src...'`: 저장소 루트에서 `python scripts/run.py` 또는 `python -m pytest`를 실행한다.
-- Matplotlib 창 관련 오류: 스크립트는 `Agg` 백엔드를 사용하므로 GUI가 없어도 PNG를 생성한다. 노트북에서만 대화형 표시가 필요하다.
-- `grace_hopper.jpg` 샘플을 찾지 못함: `pip install -r requirements.txt`로 Matplotlib를 다시 설치한다. 스크립트에는 실행 실패를 막는 대체 경로가 있지만, 정상 재현은 Matplotlib 샘플 이미지를 기준으로 한다.
-- Power Iteration 벡터 부호가 예시와 반대임: 고유벡터 `v`와 `-v`는 같은 고유공간을 나타낸다. 고유값과 방향 일치 여부를 기준으로 판단한다.
-- 발산 그림에서 경로가 크게 튀어 보임: `lr=1.1`은 발산을 확인하기 위한 의도적 설정이다. 수렴 실험은 `lr=0.1` 결과를 기준으로 본다.
-
-## 검증 명령 결과
-
-마지막 확인 명령:
+## 최종 검증 기록
 
 ```powershell
 python scripts/run.py
 python -m pytest tests/test_linear_algebra.py tests/test_calculus.py tests/test_optimizer.py tests/test_probability.py -q
 ```
 
-`scripts/run.py`는 `evidence/summary.txt`를 다시 생성했고, 테스트는 12개 모두 통과했다.
+- `scripts/run.py` 실행으로 `outputs/` PNG 12종, `evidence/summary.txt`, `evidence/backprop_numpy_check.txt`가 재현되었습니다.
+- `pytest` 단위 테스트 **12개 모두 통과**했습니다.
