@@ -2,9 +2,7 @@
 
 선형대수, 미적분, 역전파, 최적화, 확률·통계를 **순수 NumPy 구현**과 **Matplotlib 시각화(Seaborn 스타일 테마 적용)**로 연결한 AI 수학 실습 리포트입니다. 신경망의 선형층을 행렬 변환으로 해석하고, 연쇄 법칙으로 2층 신경망 역전파를 손계산·검증하며, 손실을 줄이는 경사하강법 경로와 MSE·Cross-Entropy의 최대우도추정(MLE) 연결을 수식과 코드로 정리했습니다.
 
-> **인터랙티브 프레젠테이션으로 한눈에 보기**  
-> - [**HTML Preview로 바로 보기 (14장 슬라이드 + 실시간 체험 랩)**](https://htmlpreview.github.io/?https://github.com/TraceofLight/ai-assignment/blob/a2-1/docs/a2-1_ai_math_presentation.html)  
-> - [GitHub 원본 HTML 보기 (`docs/a2-1_ai_math_presentation.html`)](https://github.com/TraceofLight/ai-assignment/blob/a2-1/docs/a2-1_ai_math_presentation.html)
+> [**인터랙티브 프레젠테이션으로 한눈에 보기**](https://htmlpreview.github.io/?https://github.com/TraceofLight/ai-assignment/blob/a2-1/docs/a2-1_ai_math_presentation.html)
 
 ---
 
